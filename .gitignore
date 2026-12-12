@@ -6,3 +6,5 @@ build-gpp/
 *.exe
 hlq_cpu_manifest.json
 output/
+__pycache__/
+*.pyc
