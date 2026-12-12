@@ -4,9 +4,10 @@
 // The plain Q4_0 GEMM reads one 16-byte nibble run per row per 32-weight block,
 // so a 256-bit register can only hold the even/odd split of a single row: one
 // maddubs covers 32 MACs while the other lane of the same register is spent on
-// the same row's odd columns. Packing 8 rows together lets one 256-bit maddubs
-// cover 64 MACs (one row in each 128-bit lane), which is what makes this kernel
-// ~2x cheaper per MAC on AVX2.
+// the same row's odd columns. Packing 8 rows together pairs two rows in one
+// 256-bit register, so one load and one unpack pass feed two maddubs (64 MAC
+// total). The MAC count per instruction is unchanged; the load/unpack cost per
+// MAC halves, which is what makes this kernel ~1.6x cheaper per MAC on AVX2.
 //
 // Layout, for one group of 8 rows and one 32-weight block, 144 bytes total
 // (exactly the same bytes as 8 plain Q4_0 blocks):
