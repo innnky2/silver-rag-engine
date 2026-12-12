@@ -26,7 +26,7 @@ namespace ours {
 // tmp: caller-provided scratch [seq_len + 2*head_dim] float.
 // out: [head_dim] float.
 void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
-                      float* tmp, float* out);
+                      float* tmp, float* out, bool exact = false);
 
 // FP16 reference path (H2 ground truth for overhead measurement).
 // K, V: [seq_len][n_head][head_dim] contiguous float (row = position).

@@ -1,9 +1,11 @@
 // hlq_tmac.h — ELUTQ-style CPU path (Appendix B/D + H.1, arXiv:2510.19482).
-// Drop-in GGUF Q4, no requant. Speedup claims need same-box measurement
-// vs llama.cpp Q4 (same threads/file).
+// Two layers: (a) the bit-plane/LUT primitives below, and (b) the optional
+// requantized 2-bit row path wired into decode via `--hlq` (HlqRowQ2).
+// Speedup claims need same-box measurement vs llama.cpp Q4 (same threads/file).
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace ours {
 namespace hlq {
@@ -72,6 +74,29 @@ float bitserial_gemv_tmac(const uint8_t* const* wplanes, int q,
 // ---- D.3 Table Quant: logical FP16 -> int8 (bandwidth-saving option) ----
 void quant_table_fp16_to_int8(const float* in, int8_t* out, std::size_t n, float* scale_out);
 void dequant_table_int8_to_fp16(const int8_t* in, float* out, std::size_t n, float scale);
+
+// ---- Requantized 2-bit HLQ row (H1 optional path) ----
+// Weight w (f32, dequantized Q4) is requantized per 128-element scale block to
+// 2-bit values v in {0,1,2,3} with w ~= mn + s*v. Each LUT group covers 4
+// consecutive weights; the two bit-planes of the group are stored as one byte
+// (low nibble = plane 0 mask, high nibble = plane 1 mask), mirror-compressed.
+struct HlqRowQ2 {
+  static constexpr int kQ = 2;
+  static constexpr int kGroup = 4;
+  static constexpr int kScaleBlock = 128;
+  int ncols = 0;
+  int nblocks = 0;
+  int ngroups = 0;
+  std::vector<uint8_t> masks;  // [ngroups]
+  std::vector<float> s, mn;    // [nblocks]
+};
+
+void hlq_requant_row_q2(const float* w, int ncols, HlqRowQ2& out);
+// dot(row, act) with a 16-entry LUT per group, mirror-compressed to 8.
+float hlq_dot_row_q2(const HlqRowQ2& row, const float* act);
+// Fast variant over a contiguous mask/scales slice (row view, no copy).
+float hlq_dot_row_q2_view(const uint8_t* masks, const float* s, const float* mn,
+                          int ncols, const float* act);
 
 }  // namespace hlq
 }  // namespace ours

@@ -2,8 +2,23 @@
 #include "norm_rope.h"
 
 #include <cmath>
+#include <vector>
 
 namespace ours {
+
+namespace {
+// cos/sin table for one (theta, head_dim, pos). rope_inplace is called 12 times
+// per token (Q and K for 6 layers) with identical arguments, and the old code
+// recomputed pow+cos+sin for every head of every call: 1080 transcendental
+// calls per token, 0.053 ms. One table per position removes all but 24.
+struct RopeTable {
+  float theta = -1.0f;
+  size_t head_dim = 0, pos = 0;
+  bool valid = false;
+  std::vector<float> c, s;
+};
+thread_local RopeTable g_rope_table;
+}  // namespace
 
 void rmsnorm(const float* x, const float* w, size_t n, float eps, float* out) {
   double ss = 0.0;
@@ -15,15 +30,32 @@ void rmsnorm(const float* x, const float* w, size_t n, float eps, float* out) {
 void rope_inplace(float* x, size_t head_dim, size_t pos, float theta,
                   size_t n_heads, size_t n_kv_heads) {
   (void)n_kv_heads;
+  const size_t npair = head_dim / 2;
+  RopeTable& t = g_rope_table;
+  if (!t.valid || t.theta != theta || t.head_dim != head_dim || t.pos != pos) {
+    t.c.resize(npair);
+    t.s.resize(npair);
+    // Same expression order as before: freq = theta^(-2i/d), ang = pos*freq.
+    for (size_t i = 0; i < npair; ++i) {
+      const float freq = 1.0f / std::pow(theta, (float)(2 * i) / (float)head_dim);
+      const float ang = (float)pos * freq;
+      t.c[i] = std::cos(ang);
+      t.s[i] = std::sin(ang);
+    }
+    t.theta = theta;
+    t.head_dim = head_dim;
+    t.pos = pos;
+    t.valid = true;
+  }
+  const float* cbuf = t.c.data();
+  const float* sbuf = t.s.data();
   for (size_t h = 0; h < n_heads; ++h) {
     float* hd = x + h * head_dim;
-    for (size_t i = 0; i + 1 < head_dim; i += 2) {
-      float freq = 1.0f / std::pow(theta, (float)i / (float)head_dim);
-      float ang = (float)pos * freq;
-      float c = std::cos(ang), s = std::sin(ang);
-      float a = hd[i], b = hd[i + 1];
-      hd[i] = a * c - b * s;
-      hd[i + 1] = a * s + b * c;
+    for (size_t i = 0; i < npair; ++i) {
+      const float a = hd[2 * i], b = hd[2 * i + 1];
+      const float c = cbuf[i], s = sbuf[i];
+      hd[2 * i] = a * c - b * s;
+      hd[2 * i + 1] = a * s + b * c;
     }
   }
 }
@@ -57,22 +89,29 @@ void rope_inplace_scaled(float* x, size_t head_dim, size_t pos, float theta,
   if (high > (float)head_dim - 1.0f) high = (float)head_dim - 1.0f;
   const float freq_scale = 1.0f / rope_scale;
   const float mscale = 1.0f + 0.1f * std::log(rope_scale);
+  // Per-pair rotation table, computed once instead of once per head.
+  const size_t npair = head_dim / 2;
+  std::vector<float> ctab(npair), stab(npair);
+  for (size_t i = 0; i < npair; ++i) {
+    // theta_p is the pair FREQUENCY (1/period growth), matching rope_inplace:
+    // freq = theta^{-2p/d}. theta_interp scales it by 1/scale; the NTK-by-parts
+    // mix keeps the original frequency at low dims (high freq) and takes the
+    // interpolated one at high dims (low freq) - llama.cpp rope_yarn exactly.
+    const float theta_p = 1.0f / std::pow(theta, (float)(2 * i) / (float)head_dim);
+    const float theta_interp = freq_scale * theta_p;
+    const float mix = yarn_ramp(low, high, (int)(2 * i));  // ext_factor = 1
+    const float freq = theta_interp * (1.0f - mix) + theta_p * mix;
+    const float ang = (float)pos * freq;
+    ctab[i] = std::cos(ang);
+    stab[i] = std::sin(ang);
+  }
   for (size_t h = 0; h < n_heads; ++h) {
     float* hd = x + h * head_dim;
-    for (size_t i = 0; i + 1 < head_dim; i += 2) {
-      // theta_p is the pair FREQUENCY (1/period growth), matching rope_inplace:
-      // freq = theta^{-2p/d}. theta_interp scales it by 1/scale; the NTK-by-parts
-      // mix keeps the original frequency at low dims (high freq) and takes the
-      // interpolated one at high dims (low freq) — llama.cpp rope_yarn exactly.
-      const float theta_p = 1.0f / std::pow(theta, (float)i / (float)head_dim);
-      const float theta_interp = freq_scale * theta_p;
-      const float mix = yarn_ramp(low, high, (int)i);  // ext_factor = 1
-      const float freq = theta_interp * (1.0f - mix) + theta_p * mix;
-      float ang = (float)pos * freq;
-      float c = std::cos(ang), sn = std::sin(ang);
-      float a = hd[i], b = hd[i + 1];
-      hd[i]     = (a * c - b * sn) * mscale;
-      hd[i + 1] = (a * sn + b * c) * mscale;
+    for (size_t i = 0; i < npair; ++i) {
+      const float c = ctab[i], sn = stab[i];
+      const float a = hd[2 * i], b = hd[2 * i + 1];
+      hd[2 * i]     = (a * c - b * sn) * mscale;
+      hd[2 * i + 1] = (a * sn + b * c) * mscale;
     }
   }
 }

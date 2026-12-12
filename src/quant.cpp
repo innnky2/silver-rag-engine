@@ -324,47 +324,71 @@ void quant_f32_to_q8(const float* x, size_t n, int8_t* q8, float& d_x) {
 // H1 integer-dot with per-32-block scales: pure integer inner loop
 // (u8 x i8 -> i32), one FP scale per block. Prod nibbles are sequential
 // even=LOW, as q4_0_to_prod emits (Jacob affine, arXiv:1712.05877 Eq.1).
+//
+// AVX2 shape: the per-block integer sum is converted to float lanes and
+// accumulated across blocks, so the horizontal reduction runs once per row
+// instead of once per 32 values. The horizontal chain (three shuffle-adds with
+// ~3-cycle latency each) was the throughput limiter: it capped the kernel at
+// ~5.3 GB/s per thread, which is exactly the 6-thread 32 GB/s plateau that was
+// measured before this change.
 float q4_blockscales_dot(size_t n, const uint8_t* q4, const float* blk_scales,
                          size_t blk_n, const int8_t* q8, float d_x) {
+#if defined(__AVX2__)
+  // Single-pass signed dot. The Lean identity
+  //   sum (q-8)*a = sum q*a - 8*sum a
+  // is evaluated inside the byte lanes instead of as two separate dots:
+  //   maddubs(|q-8|, sign(q-8)*a) = sum (q-8)*a
+  // because maddubs takes its first operand as unsigned and its second as
+  // signed. The integer sum is exact and identical to the two-dot form.
+  const __m256i ones16 = _mm256_set1_epi16(1);
+  const __m256i eight = _mm256_set1_epi8(8);
+  __m256 vacc = _mm256_setzero_ps();
+  double tail = 0.0;
+  size_t nblocks = (n + 31) / 32;
+  if (blk_n < nblocks) nblocks = blk_n;
+  for (size_t b = 0; b < nblocks; ++b) {
+    size_t base = b * 32;
+    size_t blen = (base + 32 <= n) ? 32 : (n - base);
+    const __m256 vscale = _mm256_set1_ps(blk_scales[b]);
+    size_t done = 0;
+    for (; done + 32 <= blen; done += 32) {
+      // 32 prod nibbles = 16 packed bytes: even = low nibble, odd = high.
+      __m128i packed = _mm_loadu_si128((const __m128i*)(q4 + ((base + done) >> 1)));
+      __m128i low8 = _mm_and_si128(packed, _mm_set1_epi8(0x0F));
+      __m128i hi8 = _mm_and_si128(_mm_srli_epi16(packed, 4), _mm_set1_epi8(0x0F));
+      __m128i inter_lo = _mm_unpacklo_epi8(low8, hi8);  // l0 h0 l1 h1 ...
+      __m128i inter_hi = _mm_unpackhi_epi8(low8, hi8);
+      __m256i w = _mm256_set_m128i(inter_hi, inter_lo);
+      w = _mm256_sub_epi8(w, eight);                    // signed -8..7
+      __m256i x = _mm256_loadu_si256((const __m256i*)(q8 + base + done));
+      const __m256i aw = _mm256_sign_epi8(w, w);        // |w|, unsigned slot
+      const __m256i sx = _mm256_sign_epi8(x, w);        // sign(w) * x
+      const __m256i p = _mm256_maddubs_epi16(aw, sx);   // 16 x i16
+      const __m256i ps = _mm256_madd_epi16(p, ones16);  // 8 x i32
+      vacc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(ps), vscale, vacc);
+    }
+    if (done < blen) {
+      long long sum_blk = 0;
+      for (; done < blen; ++done) {
+        size_t gi = base + done;
+        uint8_t byte = q4[gi >> 1];
+        int w = (gi & 1) ? (byte >> 4) : (byte & 0x0F);
+        sum_blk += (long long)(w - 8) * (long long)q8[gi];
+      }
+      tail += (double)sum_blk * (double)blk_scales[b];
+    }
+  }
+  __m128 r = _mm_add_ps(_mm256_castps256_ps128(vacc), _mm256_extractf128_ps(vacc, 1));
+  r = _mm_add_ps(r, _mm_movehl_ps(r, r));
+  r = _mm_add_ss(r, _mm_movehdup_ps(r));
+  return (float)((double)_mm_cvtss_f32(r) + tail) * d_x;
+#else
   double acc = 0.0;
   size_t nblocks = (n + 31) / 32;
   if (blk_n < nblocks) nblocks = blk_n;
   for (size_t b = 0; b < nblocks; ++b) {
     size_t base = b * 32;
     size_t blen = (base + 32 <= n) ? 32 : (n - base);
-#if defined(__AVX2__)
-    // 2 x 16-lane integer dots per 32-block (128-bit lanes; no 256-bit
-    // over-read on tails). sum_wx counts raw nibbles, correction -8*sum_x
-    // hoisted exactly as in q4_q8_dot (Jacob affine, arXiv:1712.05877 Eq.1).
-    const __m128i ones16 = _mm_set1_epi16(1);
-    __m128i acc4 = _mm_setzero_si128();
-    long long sum_x_blk = 0;
-    size_t done = 0;
-    for (; done + 16 <= blen; done += 16) {
-      uint8_t tmp[16];
-      for (int j = 0; j < 16; ++j) {
-        size_t gi = base + done + (size_t)j;
-        uint8_t byte = q4[gi >> 1];
-        tmp[j] = (gi & 1) ? (uint8_t)(byte >> 4) : (uint8_t)(byte & 0x0F);
-      }
-      __m128i w = _mm_loadu_si128((const __m128i*)tmp);
-      __m128i x = _mm_loadu_si128((const __m128i*)(q8 + base + done));
-      __m128i p = _mm_maddubs_epi16(w, x);
-      acc4 = _mm_add_epi32(acc4, _mm_madd_epi16(p, ones16));
-      for (int j = 0; j < 16; ++j) sum_x_blk += q8[base + done + (size_t)j];
-    }
-    __m128i s2 = _mm_add_epi32(acc4, _mm_shuffle_epi32(acc4, 0x4E));
-    __m128i s1 = _mm_add_epi32(s2, _mm_shuffle_epi32(s2, 0xB1));
-    long long sum_wx_blk = _mm_cvtsi128_si32(s1);
-    for (; done < blen; ++done) {
-      size_t gi = base + done;
-      uint8_t byte = q4[gi >> 1];
-      int w = (gi & 1) ? (byte >> 4) : (byte & 0x0F);
-      sum_wx_blk += (long long)w * (long long)q8[gi];
-      sum_x_blk += q8[gi];
-    }
-    acc += (double)(sum_wx_blk - 8LL * sum_x_blk) * (double)blk_scales[b];
-#else
     double bs = 0.0;
     for (size_t i = 0; i < blen; ++i) {
       size_t gi = base + i;
@@ -373,9 +397,194 @@ float q4_blockscales_dot(size_t n, const uint8_t* q4, const float* blk_scales,
       bs += (double)(w - 8) * (double)q8[gi];
     }
     acc += bs * (double)blk_scales[b];
-#endif
   }
   return (float)(acc * (double)d_x);
+#endif
+}
+
+// Expand 32 prod nibbles (16 packed bytes) and dot them with one 32-wide Q8
+// block. Returns 8 x i32 partial sums for the block.
+#if defined(__AVX2__)
+static inline __m256i q4_blk_ps(const uint8_t* packed16, __m256i x,
+                                __m256i eight, __m256i ones16) {
+  __m128i packed = _mm_loadu_si128((const __m128i*)packed16);
+  __m128i low8 = _mm_and_si128(packed, _mm_set1_epi8(0x0F));
+  __m128i hi8 = _mm_and_si128(_mm_srli_epi16(packed, 4), _mm_set1_epi8(0x0F));
+  __m128i inter_lo = _mm_unpacklo_epi8(low8, hi8);
+  __m128i inter_hi = _mm_unpackhi_epi8(low8, hi8);
+  __m256i w = _mm256_set_m128i(inter_hi, inter_lo);
+  w = _mm256_sub_epi8(w, eight);
+  const __m256i aw = _mm256_sign_epi8(w, w);
+  const __m256i sx = _mm256_sign_epi8(x, w);
+  const __m256i p = _mm256_maddubs_epi16(aw, sx);
+  return _mm256_madd_epi16(p, ones16);
+}
+
+static inline float hsum_ps8(__m256 v) {
+  __m128 r = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
+  r = _mm_add_ps(r, _mm_movehl_ps(r, r));
+  r = _mm_add_ss(r, _mm_movehdup_ps(r));
+  return _mm_cvtss_f32(r);
+}
+#endif
+
+void q4_blockscales_dot4(size_t n, const uint8_t* const q4[4],
+                         const float* const blk_scales[4], size_t blk_n,
+                         const int8_t* q8, float d_x, float out[4]) {
+#if defined(__AVX2__)
+  const __m256i ones16 = _mm256_set1_epi16(1);
+  const __m256i eight = _mm256_set1_epi8(8);
+  __m256 v[4] = {_mm256_setzero_ps(), _mm256_setzero_ps(), _mm256_setzero_ps(),
+                 _mm256_setzero_ps()};
+  double tail[4] = {0.0, 0.0, 0.0, 0.0};
+  size_t nblocks = (n + 31) / 32;
+  if (blk_n < nblocks) nblocks = blk_n;
+  for (size_t b = 0; b < nblocks; ++b) {
+    const size_t base = b * 32;
+    const size_t blen = (base + 32 <= n) ? 32 : (n - base);
+    __m256 vs[4];
+    for (int i = 0; i < 4; ++i) vs[i] = _mm256_set1_ps(blk_scales[i][b]);
+    size_t done = 0;
+    for (; done + 32 <= blen; done += 32) {
+      const size_t byte_off = (base + done) >> 1;
+      const __m256i x = _mm256_loadu_si256((const __m256i*)(q8 + base + done));
+      for (int i = 0; i < 4; ++i) {
+        const __m256i ps = q4_blk_ps(q4[i] + byte_off, x, eight, ones16);
+        v[i] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(ps), vs[i], v[i]);
+      }
+    }
+    if (done < blen) {
+      for (int i = 0; i < 4; ++i) {
+        long long s = 0;
+        for (size_t t = done; t < blen; ++t) {
+          const size_t gi = base + t;
+          const uint8_t byte = q4[i][gi >> 1];
+          const int w = (gi & 1) ? (byte >> 4) : (byte & 0x0F);
+          s += (long long)(w - 8) * (long long)q8[gi];
+        }
+        tail[i] += (double)s * (double)blk_scales[i][b];
+      }
+    }
+  }
+  for (int i = 0; i < 4; ++i)
+    out[i] = (float)((double)hsum_ps8(v[i]) + tail[i]) * d_x;
+#else
+  for (int i = 0; i < 4; ++i)
+    out[i] = q4_blockscales_dot(n, q4[i], blk_scales[i], blk_n, q8, d_x);
+#endif
+}
+
+void q8_0_dot4(size_t n, const uint8_t* const rows[4], const int8_t* q8,
+               float d_x, float out[4]) {
+  const size_t nb = n / 32;
+#if defined(__AVX2__)
+  const __m256i ones16 = _mm256_set1_epi16(1);
+  __m256 v[4] = {_mm256_setzero_ps(), _mm256_setzero_ps(), _mm256_setzero_ps(),
+                 _mm256_setzero_ps()};
+  for (size_t b = 0; b < nb; ++b) {
+    const __m256i x = _mm256_loadu_si256((const __m256i*)(q8 + b * 32));
+    for (int i = 0; i < 4; ++i) {
+      const uint8_t* rp = rows[i] + b * 34;
+      uint16_t h;
+      std::memcpy(&h, rp, 2);
+      const __m256i wv = _mm256_loadu_si256((const __m256i*)(rp + 2));
+      const __m256i aw = _mm256_abs_epi8(wv);      // |w| -> unsigned slot
+      const __m256i sx = _mm256_sign_epi8(x, wv);  // sign(w) * x
+      const __m256i p = _mm256_maddubs_epi16(aw, sx);
+      const __m256i s = _mm256_madd_epi16(p, ones16);
+      v[i] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(s),
+                             _mm256_set1_ps(fp16_to_fp32(h)), v[i]);
+    }
+  }
+  for (int i = 0; i < 4; ++i) out[i] = hsum_ps8(v[i]) * d_x;
+#else
+  for (int i = 0; i < 4; ++i) {
+    double acc = 0.0;
+    for (size_t b = 0; b < nb; ++b) {
+      const uint8_t* rp = rows[i] + b * 34;
+      uint16_t h;
+      std::memcpy(&h, rp, 2);
+      const int8_t* w = (const int8_t*)(rp + 2);
+      long long dot = 0;
+      for (int j = 0; j < 32; ++j) dot += (long long)w[j] * (long long)q8[b * 32 + j];
+      acc += (double)dot * (double)fp16_to_fp32(h);
+    }
+    out[i] = (float)(acc * (double)d_x);
+  }
+#endif
+}
+
+uint16_t fp32_to_fp16(float f) {
+  uint32_t x;
+  std::memcpy(&x, &f, 4);
+  const uint32_t sign = (x >> 16) & 0x8000u;
+  uint32_t mag = x & 0x7FFFFFFFu;
+  if (mag >= 0x7F800000u) {  // inf / nan
+    return (uint16_t)(sign | 0x7C00u | (mag > 0x7F800000u ? 0x0200u : 0u));
+  }
+  if (mag < 0x38800000u) return (uint16_t)sign;  // underflows to +-0
+  int32_t exp = (int32_t)(mag >> 23) - 127 + 15;
+  uint32_t mant = mag & 0x007FFFFFu;
+  if (exp >= 31) return (uint16_t)(sign | 0x7BFFu);  // clamp to max finite
+  uint16_t h;
+  if (exp <= 0) {  // subnormal half
+    const uint32_t shift = (uint32_t)(14 - exp);
+    uint32_t m = (mant | 0x00800000u) >> shift;
+    const uint32_t rem = (mant | 0x00800000u) & ((1u << shift) - 1u);
+    if (rem > (1u << (shift - 1)) ||
+        (rem == (1u << (shift - 1)) && (m & 1u)))
+      ++m;
+    h = (uint16_t)(sign | m);
+  } else {
+    uint32_t m = mant >> 13;
+    const uint32_t rem = mant & 0x1FFFu;
+    if (rem > 0x1000u || (rem == 0x1000u && (m & 1u))) {
+      ++m;
+      if (m == 0x400u) { m = 0; ++exp; }
+    }
+    if (exp >= 31) return (uint16_t)(sign | 0x7BFFu);
+    h = (uint16_t)(sign | ((uint32_t)exp << 10) | m);
+  }
+  return h;
+}
+
+float q8_0_to_q4_0(const uint8_t* src, size_t n_elems, uint8_t* dst) {
+  const size_t nb = n_elems / 32;
+  float worst = 0.0f;
+  float v[32];
+  for (size_t b = 0; b < nb; ++b) {
+    const uint8_t* sb = src + b * 34;
+    uint16_t h;
+    std::memcpy(&h, sb, 2);
+    const float d8 = fp16_to_fp32(h);
+    const int8_t* q = (const int8_t*)(sb + 2);
+    float amax = 0.0f;
+    for (int i = 0; i < 32; ++i) {
+      v[i] = (float)q[i] * d8;
+      const float a = std::fabs(v[i]);
+      if (a > amax) amax = a;
+    }
+    const float s4 = amax > 0.0f ? amax / 7.0f : 1.0f;
+    uint8_t* db = dst + b * 18;
+    const uint16_t hs = fp32_to_fp16(s4);
+    std::memcpy(db, &hs, 2);
+    int code[32];
+    for (int i = 0; i < 32; ++i) {
+      int c = (int)std::lrintf(v[i] / s4);
+      if (c < -7) c = -7;
+      if (c > 7) c = 7;
+      code[i] = c + 8;  // 1..15, zero point 8
+      const float err = std::fabs((float)(c * s4) - v[i]);
+      if (amax > 0.0f) {
+        const float rel = err / amax;
+        if (rel > worst) worst = rel;
+      }
+    }
+    // GGML Q4_0 block: low nibbles = values 0..15, high nibbles = 16..31.
+    for (int i = 0; i < 16; ++i)
+      db[2 + i] = (uint8_t)((code[i] & 0x0F) | ((code[16 + i] & 0x0F) << 4));
+  }
+  return worst;
 }
 
 }  // namespace quant

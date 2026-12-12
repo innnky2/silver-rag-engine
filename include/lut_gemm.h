@@ -81,12 +81,20 @@ void q4_blockscales_gemv_tiled_pool(std::size_t m, std::size_t n,
                                     const uint8_t* tiled, const float* scales_tiled,
                                     const int8_t* q8, float d_x, float* out,
                                     ThreadPool& pool);
-// 64B-aligned tiled arena. Correctness never depends on alignment;
+// Serial variant for small row counts (avoids thread-pool barrier overhead).
+void q4_blockscales_gemv_tiled_serial(std::size_t m, std::size_t n,
+                                      const uint8_t* tiled, const float* scales_tiled,
+                                      const int8_t* q8, float d_x, float* out);// 64B-aligned tiled arena. Correctness never depends on alignment;
 // alignment only helps vector loads.
 uint8_t* q4_tiled_alloc(std::size_t bytes);
 void q4_tiled_free(uint8_t* p);
 // Best-effort huge-page advice for a tiled arena (madvise/MADV_HUGEPAGE on
 // Linux, no-op elsewhere or on failure).
 bool advise_hugepages(void* p, std::size_t bytes);
+
+// GGML raw Q4_0 block dot (18-byte blocks, split-halves) x Q8 activation.
+// Port of ggml_vec_dot_q4_0_q8_0 (llama.cpp/ggml, MIT) for isolation runs.
+float q4_q8_dot_ggml_raw(std::size_t n, const uint8_t* row18, const int8_t* q8,
+                         float d_x);
 
 }  // namespace ours

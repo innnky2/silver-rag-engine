@@ -43,9 +43,9 @@ void unpack_planes_interleaved(const uint8_t* in, uint8_t** planes, int q,
 }
 
 void unpack_nibbles(const uint8_t* packed, uint8_t* nibbles, std::size_t n) {
-  // Fig.13 decode: even index = high nibble (byte>>4), odd = low (byte&0x0F).
-  // AVX2: 32 packed bytes (64 nibbles) per step via _mm256_and/_mm256_srli.
-  // NEON: 16 packed bytes (32 nibbles) per step via vandq/vshrq + vst2
+  // Fig.13 decode,  even index = high nibble (byte>>4), odd = low (byte&0x0F).
+  // AVX2, terdiri 32 packed bytes (64 nibbles) per step via _mm256_and/_mm256_srli.
+  // NEON, terdiri 16 packed bytes (32 nibbles) per step via vandq/vshrq + vst2
   // interleave. Scalar tail.
   if (!packed || !nibbles) return;
 #if defined(OURS_HLQ_NEON)
@@ -359,6 +359,76 @@ void quant_table_fp16_to_int8(const float* in, int8_t* out, std::size_t n, float
 
 void dequant_table_int8_to_fp16(const int8_t* in, float* out, std::size_t n, float scale) {
   for (std::size_t i = 0; i < n; ++i) out[i] = (float)in[i] * scale;
+}
+
+void hlq_requant_row_q2(const float* w, int ncols, HlqRowQ2& out) {
+  out.ncols = ncols;
+  out.ngroups = (ncols + HlqRowQ2::kGroup - 1) / HlqRowQ2::kGroup;
+  out.nblocks = (ncols + HlqRowQ2::kScaleBlock - 1) / HlqRowQ2::kScaleBlock;
+  out.masks.assign((std::size_t)out.ngroups, 0);
+  out.s.assign((std::size_t)out.nblocks, 1.0f);
+  out.mn.assign((std::size_t)out.nblocks, 0.0f);
+  if (!w || ncols <= 0) return;
+  for (int b = 0; b < out.nblocks; ++b) {
+    const int lo = b * HlqRowQ2::kScaleBlock;
+    const int hi = (lo + HlqRowQ2::kScaleBlock < ncols) ? lo + HlqRowQ2::kScaleBlock : ncols;
+    float mnv = w[lo], mxv = w[lo];
+    for (int i = lo + 1; i < hi; ++i) {
+      if (w[i] < mnv) mnv = w[i];
+      if (w[i] > mxv) mxv = w[i];
+    }
+    const float span = mxv - mnv;
+    const float s = span > 0 ? span / 3.0f : 1.0f;
+    const float mn = span > 0 ? mnv : 0.0f;
+    out.s[b] = s;
+    out.mn[b] = mn;
+    for (int g = lo / 4; g < (hi + 3) / 4; ++g) {
+      uint8_t m0 = 0, m1 = 0;
+      for (int k = 0; k < 4; ++k) {
+        const int i = g * 4 + k;
+        const float wv = (i < ncols) ? w[i] : mn;
+        int v = (int)((wv - mn) / s + 0.5f);
+        if (v < 0) v = 0;
+        if (v > 3) v = 3;
+        if (v & 1) m0 |= (uint8_t)(1u << k);
+        if (v & 2) m1 |= (uint8_t)(1u << k);
+      }
+      out.masks[(std::size_t)g] = (uint8_t)((m0 & 0x0F) | ((m1 & 0x0F) << 4));
+    }
+  }
+}
+
+float hlq_dot_row_q2_view(const uint8_t* masks, const float* s, const float* mn,
+                          int ncols, const float* act) {
+  if (!masks || !s || !mn || !act || ncols <= 0) return 0.0f;
+  const int ngroups = (ncols + 3) / 4;
+  const int nblocks = (ncols + HlqRowQ2::kScaleBlock - 1) / HlqRowQ2::kScaleBlock;
+  double acc = 0.0;
+  for (int g = 0; g < ngroups; ++g) {
+    const int b = (g * 4) / HlqRowQ2::kScaleBlock;
+    if (b >= nblocks) break;
+    float lut16[16];
+    float lut8[8];
+    const float a0 = act[g * 4 + 0];
+    const float a1 = (g * 4 + 1 < ncols) ? act[g * 4 + 1] : 0.0f;
+    const float a2 = (g * 4 + 2 < ncols) ? act[g * 4 + 2] : 0.0f;
+    const float a3 = (g * 4 + 3 < ncols) ? act[g * 4 + 3] : 0.0f;
+    const float a4[4] = {a0, a1, a2, a3};
+    build_lut_g4(a4, 1.0f, lut16);
+    mirror_compress16to8(lut16, lut8);
+    const float S = lut16[15];
+    const uint8_t m = masks[g];
+    const float v0 = lut_lookup_mirror8(lut8, S, (int)(m & 0x0F));
+    const float v1 = lut_lookup_mirror8(lut8, S, (int)((m >> 4) & 0x0F));
+    // v = plane0 + 2*plane1 in {0,1,2,3}; w ~= mn + s*v.
+    acc += (double)s[b] * (double)(v0 + 2.0f * v1) + (double)mn[b] * (double)S;
+  }
+  return (float)acc;
+}
+
+float hlq_dot_row_q2(const HlqRowQ2& row, const float* act) {
+  return hlq_dot_row_q2_view(row.masks.data(), row.s.data(), row.mn.data(),
+                             row.ncols, act);
 }
 
 }  // namespace hlq

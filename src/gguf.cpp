@@ -296,7 +296,7 @@ bool read_tensor_bytes(const std::string& path, const ModelInfo& mi,
 
 bool q4_0_to_prod(const uint8_t* src, size_t src_bytes, std::vector<uint8_t>& q4_nib,
                   std::vector<float>& blk_scales) {
-  // GGML split-halves input: byte j holds element j (low) and j+16 (high).
+  // GGML split-halves input,  byte j holds element j (low) and j+16 (high).
   // Prod layout is sequential even=LOW: element 2k = low nibble of byte k.
   q4_nib.clear();
   blk_scales.clear();

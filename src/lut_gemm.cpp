@@ -326,12 +326,103 @@ void q4_blockscales_gemv_tiled_pool(std::size_t m, std::size_t n,
   if (!tiled || !scales_tiled || !q8 || !out || m == 0) return;
   std::size_t rb = (n + 1) / 2;
   std::size_t nb = (n + 31) / 32;
-  pool.parallel_for(m, [&](std::size_t gr) {
+  std::size_t ngroups = (m + 3) / 4;
+  auto rowptr = [&](std::size_t gr) {
+    std::size_t t = gr / 32;
+    return tiled + t * 32 * rb + (gr % 32) * rb;
+  };
+  pool.parallel_ranges(ngroups, [&](std::size_t g0, std::size_t g1) {
+    for (std::size_t g = g0; g < g1; ++g) {
+      const std::size_t r0 = g * 4;
+      const std::size_t cnt = (r0 + 4 <= m) ? 4 : (m - r0);
+      const uint8_t* rows[4] = {};
+      const float* scs[4] = {};
+      for (std::size_t i = 0; i < cnt; ++i) {
+        rows[i] = rowptr(r0 + i);
+        scs[i] = scales_tiled + (r0 + i) * nb;
+      }
+      if (cnt == 4) {
+        quant::q4_blockscales_dot4(n, rows, scs, nb, q8, d_x, out + r0);
+      } else {
+        for (std::size_t i = 0; i < cnt; ++i)
+          out[r0 + i] = quant::q4_blockscales_dot(n, rows[i], scs[i], nb, q8, d_x);
+      }
+    }
+  });
+}
+
+void q4_blockscales_gemv_tiled_serial(std::size_t m, std::size_t n,
+                                      const uint8_t* tiled, const float* scales_tiled,
+                                      const int8_t* q8, float d_x, float* out) {
+  if (!tiled || !scales_tiled || !q8 || !out || m == 0) return;
+  std::size_t rb = (n + 1) / 2;
+  std::size_t nb = (n + 31) / 32;
+  std::size_t gr = 0;
+  for (; gr + 4 <= m; gr += 4) {
+    const uint8_t* rows[4];
+    const float* scs[4];
+    for (int i = 0; i < 4; ++i) {
+      std::size_t t = (gr + i) / 32;
+      rows[i] = tiled + t * 32 * rb + ((gr + i) % 32) * rb;
+      scs[i] = scales_tiled + (gr + i) * nb;
+    }
+    quant::q4_blockscales_dot4(n, rows, scs, nb, q8, d_x, out + gr);
+  }
+  for (; gr < m; ++gr) {
     std::size_t t = gr / 32;
     const uint8_t* row = tiled + t * 32 * rb + (gr % 32) * rb;
     const float* sc = scales_tiled + gr * nb;
     out[gr] = quant::q4_blockscales_dot(n, row, sc, nb, q8, d_x);
-  });
+  }
+}
+
+// AVX2 Q4_0 x Q8_0 ported from ggml (llama.cpp, MIT):
+// ggml/src/ggml-cpu/arch/x86/quants.c, ggml_vec_dot_q4_0_q8_0.
+#if defined(__AVX2__)
+static inline float k_hsum_f8(const __m256 v) {
+  __m128 r = _mm256_extractf128_ps(v, 1);
+  r = _mm_add_ps(r, _mm256_castps256_ps128(v));
+  r = _mm_add_ps(r, _mm_movehl_ps(r, r));
+  r = _mm_add_ss(r, _mm_movehdup_ps(r));
+  return _mm_cvtss_f32(r);
+}
+static inline __m256 k_mulsum_i8(const __m256i x, const __m256i y) {
+  const __m256i ax = _mm256_sign_epi8(x, x);
+  const __m256i sy = _mm256_sign_epi8(y, x);
+  const __m256i dot = _mm256_maddubs_epi16(ax, sy);
+  const __m256i pairs = _mm256_madd_epi16(_mm256_set1_epi16(1), dot);
+  return _mm256_cvtepi32_ps(pairs);
+}
+#endif
+
+float q4_q8_dot_ggml_raw(std::size_t n, const uint8_t* row18, const int8_t* q8,
+                         float d_x) {
+  if (!row18 || !q8 || n % 32 != 0) return 0.0f;
+  const std::size_t nb = n / 32;
+  double acc = 0.0;
+  for (std::size_t b = 0; b < nb; ++b) {
+    uint16_t h;
+    std::memcpy(&h, row18 + b * 18, 2);
+    const float d = quant::fp16_to_fp32(h) * d_x;
+    const uint8_t* qs = row18 + b * 18 + 2;
+    const int8_t* xp = q8 + b * 32;
+#if defined(__AVX2__)
+    const __m128i packed = _mm_loadu_si128((const __m128i*)qs);
+    const __m256i bytes = _mm256_set_m128i(_mm_srli_epi16(packed, 4), packed);
+    __m256i qx = _mm256_and_si256(_mm256_set1_epi8(0x0F), bytes);
+    qx = _mm256_sub_epi8(qx, _mm256_set1_epi8(8));
+    const __m256i qy = _mm256_loadu_si256((const __m256i*)xp);
+    acc += (double)d * (double)k_hsum_f8(k_mulsum_i8(qx, qy));
+#else
+    long long dot = 0;
+    for (int i = 0; i < 16; ++i) {
+      dot += (long long)((qs[i] & 0x0F) - 8) * (long long)xp[i];
+      dot += (long long)((qs[i] >> 4) - 8) * (long long)xp[16 + i];
+    }
+    acc += (double)d * (double)dot;
+#endif
+  }
+  return (float)acc;
 }
 
 }  // namespace ours

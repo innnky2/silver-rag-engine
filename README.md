@@ -60,8 +60,78 @@ attribution.
 5. Only claim "faster than llama.cpp" against a `-ngl 0` baseline on
    the same machine/threads/file (see §5).
 
-## 5. Usage
+## 5. Qwen3.5 decode: packed kernels (measured)
 
+The plain Q4_0 body kernel was instruction bound: at 6 threads it moved
+~12 GB/s while the Q8_0 head reached ~25 GB/s at the same MAC/s, because a
+256-bit `maddubs` could only cover one row (32 MACs) at a time.
+
+Fix, in `include/q4p.h`: Q4_0 and Q8_0 tensors are repacked at load into
+8-row interleaved blocks. Same bytes, same nibbles, same f16 scales, so no
+weight value changes.
+
+- one 256-bit `maddubs` covers two rows (64 MACs) instead of one
+- the 8 scales of a block are fetched with one 16-byte load and one `cvtph`
+- nibbles stay unsigned; the +8 zero point is removed with an exact integer
+  drift term, which drops two `sign` ops per register
+- Q8_0 head rows keep 32-byte aligned loads and share the scale fetch
+- `raw` is released once packed, so the resident footprint stays at 526 MB
+
+Interleaved paired runs (`tools/compare_llama.py`, 6 threads, 48 new tokens,
+16 rounds, same file and thread count):
+
+| metric | value |
+|---|---|
+| paired decode ours/llama (median) | **1.057** |
+| per-round ratios | 0.88 - 1.16 (13/16 rounds >= 1.00) |
+| llama.cpp median | 36.8 tok/s |
+
+Quality, same weights, A/B on the packed vs plain path over a 180-token corpus:
+
+| path | NLL | PPL |
+|---|---|---|
+| packed (default) | 2.9523 | 19.15 |
+| plain (`--no-q4p`) | 2.9550 | 19.20 |
+
+Greedy token ids are identical over 129 generated steps. Stage profile before
+and after (ms/token, 6 threads): `matvec` 22.5 -> 15.0, `head` 11.1 -> 9.7.
+
+### Prefill (prompt ingestion)
+
+Decode works one token at a time, so a prompt used to cost the same as a
+generated token: 526 MB of weights read per prompt token. Two changes:
+
+1. only the last prompt token runs the lm_head (258 MB of the 526 MB)
+2. chunked forward over 64-token chunks: each weight block is multiplied by
+   a tile of 8 activations per read (Q4P GEMM in `include/q4p.h`), while the
+   recurrent parts (delta-net state, conv history, attention, KV writes) stay
+   per token in order
+
+Measured on a 521-token prompt, 6 threads:
+
+| | before | after |
+|---|---|---|
+| prefill | 36.0 tok/s | 105.6 tok/s |
+| vs llama.cpp pp512 (3 interleaved runs) | 0.15x | 0.29x |
+
+Greedy token ids for that prompt are identical between the batched and the
+per-token path (`--no-batch-prefill` restores the old path). Decode is
+untouched: same build still measures a 1.05 paired median against llama.cpp.
+
+Figures for both routes live in `benc_plot/` and are regenerated from the raw
+JSONs by `tools/plot_qwen35.py`:
+
+| file | content |
+|---|---|
+| `benc_plot/decode_qwen35.png` | paired decode ratio per optimisation stage (left) and absolute tok/s (right) |
+| `benc_plot/prefill_qwen35.png` | prompt ingestion: 36 -> 55 -> 106 tok/s against llama.cpp pp512 |
+| `benc_plot/data_used.json` | exact numbers behind both figures |
+
+Prefill is not at parity yet. The remaining gap is the GEMM running ~2x off the
+memory roofline plus per-token attention that llama.cpp does as a batched
+kernel; both are separate pieces of work.
+
+## 6. Usage
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ./build/ours info --model model.gguf
@@ -70,5 +140,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ./build/ours h4   --model model.gguf --threads 4
 ./build/ours spec --model model.gguf --prompts real_work.txt --K 8
 ./build/ours run  --model model.gguf --prompt "Hello world" --max-new 64 --temp 0 --threads 4
+./build/ours run  --model Qwen3.5-0.8B-Q4_0.gguf --prompt "Hello" --max-new 64 --profile
+./build/ours run  --model Qwen3.5-0.8B-Q4_0.gguf --prompt "Hello" --max-new 64 --no-q4p
 ./build/ours roofline --bw 38 --bytes 4900000000 --tg 3.6
 ```

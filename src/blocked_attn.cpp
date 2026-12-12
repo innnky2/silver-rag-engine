@@ -5,11 +5,11 @@
 namespace ours {
 
 void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
-                      float* tmp, float* out) {
+                      float* tmp, float* out, bool exact) {
   const int L = kv.seq_len();
   const int D = kv.head_dim;
   float* scores = tmp;          // [L]
-  float* krow = tmp + L;        // caller provides L + 2D scratch
+  float* krow = tmp + L;        // caller menggunakan L + 2D scratch
   float* vrow = tmp + L + D;
   // 1) Scores Q.K_p (scalar dot; decode is 1xL streaming, bound by KV bytes).
   // Scale 1/sqrt(D) computed at runtime.
@@ -18,7 +18,8 @@ void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
   int pos = 0;
   for (auto& b : kv.blocks)
     for (int p = 0; p < b.len; ++p, ++pos) {
-      b.load_k_row(head, p, krow);
+      if (exact) b.load_k_row_exact(head, p, krow);
+      else b.load_k_row(head, p, krow);
       double s = 0.0;
       for (int d = 0; d < D; ++d) s += (double)q[d] * (double)krow[d];
       scores[pos] = (float)(s * (double)inv_sqrt_d);
@@ -35,7 +36,8 @@ void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
   pos = 0;
   for (auto& b : kv.blocks)
     for (int p = 0; p < b.len; ++p, ++pos) {
-      b.load_v_row(head, p, vrow);
+      if (exact) b.load_v_row_exact(head, p, vrow);
+      else b.load_v_row(head, p, vrow);
       float w = scores[pos] / (float)denom;
       for (int d = 0; d < D; ++d) out[d] += w * vrow[d];
     }
