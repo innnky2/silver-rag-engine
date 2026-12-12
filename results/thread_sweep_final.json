@@ -1,0 +1,434 @@
+{
+  "schema": "ours.thread_sweep.v1",
+  "created_utc": "2026-12-12T01:27:52Z",
+  "model": "C:\\Users\\idepa\\Downloads\\magang\\coba-llamacpp\\models\\stories15M.Q4_0.gguf",
+  "exe": "C:\\Users\\idepa\\Downloads\\magang\\ours-engine\\build-gpp\\ours.exe",
+  "bench": "C:\\Users\\idepa\\Downloads\\magang\\coba-llamacpp\\llama-bin\\llama-bench.exe",
+  "protocol": {
+    "one_factor": "thread count only",
+    "warmup_runs": 1,
+    "measured_runs": 5,
+    "llama_reps": 5,
+    "max_new": 64,
+    "temp": 0,
+    "prompt": "Once upon a time there was a little girl named Lily. She loved to play in the garden with her dog.",
+    "prefill_comparison": "NOT equivalent: ours decodes the prompt token by token, llama.cpp batches it as one GEMM"
+  },
+  "rows": [
+    {
+      "threads": 1,
+      "ours_prefill_tps": 807.86,
+      "ours_decode_tps": 720.44,
+      "ours_decode_min": 678.48,
+      "ours_decode_max": 720.98,
+      "ours_decode_samples": [
+        678.48,
+        720.44,
+        720.92,
+        720.98,
+        706.7
+      ],
+      "ours_decode_stages": {
+        "embed": {
+          "ms": 0.0012,
+          "pct": 0.09
+        },
+        "attn_norm": {
+          "ms": 0.0046,
+          "pct": 0.33
+        },
+        "matvec_qkv": {
+          "ms": 0.1067,
+          "pct": 7.71
+        },
+        "rope": {
+          "ms": 0.0038,
+          "pct": 0.27
+        },
+        "kv_append": {
+          "ms": 0.0115,
+          "pct": 0.83
+        },
+        "attn": {
+          "ms": 0.2412,
+          "pct": 17.43
+        },
+        "matvec_attn_out": {
+          "ms": 0.0367,
+          "pct": 2.66
+        },
+        "ffn_norm": {
+          "ms": 0.0038,
+          "pct": 0.28
+        },
+        "matvec_ffn": {
+          "ms": 0.2861,
+          "pct": 20.68
+        },
+        "head_norm": {
+          "ms": 0.0007,
+          "pct": 0.05
+        },
+        "matvec_head": {
+          "ms": 0.6874,
+          "pct": 49.67
+        },
+        "sampler": {
+          "ms": 0.0031,
+          "pct": 0.23
+        },
+        "gap": {
+          "ms": 0.0002,
+          "pct": 0.01
+        },
+        "matvec_total": {
+          "ms": 1.1169,
+          "pct": 80.71
+        }
+      },
+      "ours_decode_ms_per_tok": 1.387,
+      "llama_pp25_tps": 6057.76,
+      "llama_pp25_sd": 0.0,
+      "llama_tg64_tps": 1283.67,
+      "llama_tg64_sd": 0.0,
+      "ours_decode_scaling": 1.0,
+      "llama_tg_scaling": 1.0,
+      "ours_parallel_efficiency": 1.0,
+      "llama_parallel_efficiency": 1.0,
+      "decode_ratio_ours_over_llama": 0.5612345852127104,
+      "prefill_ratio_ours_over_llama": 0.13335952563323736
+    },
+    {
+      "threads": 2,
+      "ours_prefill_tps": 874.76,
+      "ours_decode_tps": 785.15,
+      "ours_decode_min": 766.48,
+      "ours_decode_max": 793.22,
+      "ours_decode_samples": [
+        785.15,
+        766.48,
+        775.42,
+        793.22,
+        790.55
+      ],
+      "ours_decode_stages": {
+        "embed": {
+          "ms": 0.0013,
+          "pct": 0.1
+        },
+        "attn_norm": {
+          "ms": 0.0061,
+          "pct": 0.48
+        },
+        "matvec_qkv": {
+          "ms": 0.1038,
+          "pct": 8.24
+        },
+        "rope": {
+          "ms": 0.0049,
+          "pct": 0.39
+        },
+        "kv_append": {
+          "ms": 0.0173,
+          "pct": 1.38
+        },
+        "attn": {
+          "ms": 0.1901,
+          "pct": 15.09
+        },
+        "matvec_attn_out": {
+          "ms": 0.0349,
+          "pct": 2.77
+        },
+        "ffn_norm": {
+          "ms": 0.0048,
+          "pct": 0.38
+        },
+        "matvec_ffn": {
+          "ms": 0.2658,
+          "pct": 21.09
+        },
+        "head_norm": {
+          "ms": 0.0007,
+          "pct": 0.06
+        },
+        "matvec_head": {
+          "ms": 0.6303,
+          "pct": 50.02
+        },
+        "sampler": {
+          "ms": 0.0037,
+          "pct": 0.29
+        },
+        "gap": {
+          "ms": 0.0004,
+          "pct": 0.03
+        },
+        "matvec_total": {
+          "ms": 1.0348,
+          "pct": 82.12
+        }
+      },
+      "ours_decode_ms_per_tok": 1.264,
+      "llama_pp25_tps": 10117.87,
+      "llama_pp25_sd": 0.0,
+      "llama_tg64_tps": 1889.35,
+      "llama_tg64_sd": 0.0,
+      "ours_decode_scaling": 1.0898201099328186,
+      "llama_tg_scaling": 1.471834661556319,
+      "ours_parallel_efficiency": 0.5449100549664093,
+      "llama_parallel_efficiency": 0.7359173307781595,
+      "decode_ratio_ours_over_llama": 0.41556620001587846,
+      "prefill_ratio_ours_over_llama": 0.08645693214085573
+    },
+    {
+      "threads": 3,
+      "ours_prefill_tps": 1199.75,
+      "ours_decode_tps": 1105.89,
+      "ours_decode_min": 1087.58,
+      "ours_decode_max": 1108.96,
+      "ours_decode_samples": [
+        1108.96,
+        1105.89,
+        1108.95,
+        1094.21,
+        1087.58
+      ],
+      "ours_decode_stages": {
+        "embed": {
+          "ms": 0.0014,
+          "pct": 0.16
+        },
+        "attn_norm": {
+          "ms": 0.0062,
+          "pct": 0.69
+        },
+        "matvec_qkv": {
+          "ms": 0.0843,
+          "pct": 9.47
+        },
+        "rope": {
+          "ms": 0.0049,
+          "pct": 0.55
+        },
+        "kv_append": {
+          "ms": 0.0165,
+          "pct": 1.85
+        },
+        "attn": {
+          "ms": 0.1306,
+          "pct": 14.67
+        },
+        "matvec_attn_out": {
+          "ms": 0.0266,
+          "pct": 2.99
+        },
+        "ffn_norm": {
+          "ms": 0.0049,
+          "pct": 0.55
+        },
+        "matvec_ffn": {
+          "ms": 0.1963,
+          "pct": 22.05
+        },
+        "head_norm": {
+          "ms": 0.0007,
+          "pct": 0.08
+        },
+        "matvec_head": {
+          "ms": 0.418,
+          "pct": 46.95
+        },
+        "sampler": {
+          "ms": 0.0043,
+          "pct": 0.48
+        },
+        "gap": {
+          "ms": 0.0003,
+          "pct": 0.04
+        },
+        "matvec_total": {
+          "ms": 0.7252,
+          "pct": 81.46
+        }
+      },
+      "ours_decode_ms_per_tok": 0.895,
+      "llama_pp25_tps": 14417.15,
+      "llama_pp25_sd": 0.0,
+      "llama_tg64_tps": 2414.97,
+      "llama_tg64_sd": 0.0,
+      "ours_decode_scaling": 1.5350202653933707,
+      "llama_tg_scaling": 1.881301269017738,
+      "ours_parallel_efficiency": 0.5116734217977902,
+      "llama_parallel_efficiency": 0.6271004230059126,
+      "decode_ratio_ours_over_llama": 0.4579311544242786,
+      "prefill_ratio_ours_over_llama": 0.0832168632496714
+    },
+    {
+      "threads": 4,
+      "ours_prefill_tps": 1455.65,
+      "ours_decode_tps": 1353.59,
+      "ours_decode_min": 1293.03,
+      "ours_decode_max": 1360.47,
+      "ours_decode_samples": [
+        1355.93,
+        1293.03,
+        1325.16,
+        1353.59,
+        1360.47
+      ],
+      "ours_decode_stages": {
+        "embed": {
+          "ms": 0.0018,
+          "pct": 0.23
+        },
+        "attn_norm": {
+          "ms": 0.0069,
+          "pct": 0.89
+        },
+        "matvec_qkv": {
+          "ms": 0.0707,
+          "pct": 9.13
+        },
+        "rope": {
+          "ms": 0.0051,
+          "pct": 0.66
+        },
+        "kv_append": {
+          "ms": 0.0166,
+          "pct": 2.14
+        },
+        "attn": {
+          "ms": 0.1321,
+          "pct": 17.06
+        },
+        "matvec_attn_out": {
+          "ms": 0.024,
+          "pct": 3.1
+        },
+        "ffn_norm": {
+          "ms": 0.0054,
+          "pct": 0.7
+        },
+        "matvec_ffn": {
+          "ms": 0.1682,
+          "pct": 21.71
+        },
+        "head_norm": {
+          "ms": 0.0009,
+          "pct": 0.12
+        },
+        "matvec_head": {
+          "ms": 0.343,
+          "pct": 44.28
+        },
+        "sampler": {
+          "ms": 0.0053,
+          "pct": 0.68
+        },
+        "gap": {
+          "ms": 0.0004,
+          "pct": 0.05
+        },
+        "matvec_total": {
+          "ms": 0.606,
+          "pct": 78.22
+        }
+      },
+      "ours_decode_ms_per_tok": 0.78,
+      "llama_pp25_tps": 17492.97,
+      "llama_pp25_sd": 0.0,
+      "llama_tg64_tps": 2802.59,
+      "llama_tg64_sd": 0.0,
+      "ours_decode_scaling": 1.8788379323746596,
+      "llama_tg_scaling": 2.1832636113642914,
+      "ours_parallel_efficiency": 0.4697094830936649,
+      "llama_parallel_efficiency": 0.5458159028410728,
+      "decode_ratio_ours_over_llama": 0.48297824512326093,
+      "prefill_ratio_ours_over_llama": 0.08321342802280002
+    },
+    {
+      "threads": 6,
+      "ours_prefill_tps": 2013.37,
+      "ours_decode_tps": 1887.72,
+      "ours_decode_min": 1860.31,
+      "ours_decode_max": 1934.78,
+      "ours_decode_samples": [
+        1887.72,
+        1906.5,
+        1860.31,
+        1879.63,
+        1934.78
+      ],
+      "ours_decode_stages": {
+        "embed": {
+          "ms": 0.0013,
+          "pct": 0.25
+        },
+        "attn_norm": {
+          "ms": 0.006,
+          "pct": 1.13
+        },
+        "matvec_qkv": {
+          "ms": 0.0526,
+          "pct": 9.89
+        },
+        "rope": {
+          "ms": 0.0048,
+          "pct": 0.91
+        },
+        "kv_append": {
+          "ms": 0.0164,
+          "pct": 3.09
+        },
+        "attn": {
+          "ms": 0.0766,
+          "pct": 14.4
+        },
+        "matvec_attn_out": {
+          "ms": 0.0184,
+          "pct": 3.47
+        },
+        "ffn_norm": {
+          "ms": 0.0049,
+          "pct": 0.93
+        },
+        "matvec_ffn": {
+          "ms": 0.1282,
+          "pct": 24.1
+        },
+        "head_norm": {
+          "ms": 0.0008,
+          "pct": 0.15
+        },
+        "matvec_head": {
+          "ms": 0.2218,
+          "pct": 41.69
+        },
+        "sampler": {
+          "ms": 0.0042,
+          "pct": 0.79
+        },
+        "gap": {
+          "ms": 0.0004,
+          "pct": 0.08
+        },
+        "matvec_total": {
+          "ms": 0.4211,
+          "pct": 79.15
+        }
+      },
+      "ours_decode_ms_per_tok": 0.537,
+      "llama_pp25_tps": 17137.65,
+      "llama_pp25_sd": 0.0,
+      "llama_tg64_tps": 3315.14,
+      "llama_tg64_sd": 0.0,
+      "ours_decode_scaling": 2.6202320803953136,
+      "llama_tg_scaling": 2.5825484742963534,
+      "ours_parallel_efficiency": 0.4367053467325523,
+      "llama_parallel_efficiency": 0.4304247457160589,
+      "decode_ratio_ours_over_llama": 0.5694239157320656,
+      "prefill_ratio_ours_over_llama": 0.11748226857241219
+    }
+  ]
+}

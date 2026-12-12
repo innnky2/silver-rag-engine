@@ -1,0 +1,51 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_0.gguf",
+  "threads": 6,
+  "cpu": "AMD Ryzen 5 7535HS, 6C/12T, 3301 MHz max",
+  "ours_prompt_tokens": 520,
+  "llama_prompt_tokens": 512,
+  "max_new": 1,
+  "note": "Tiga jalur diukur berpasangan dalam satu ronde, urutan dirotasi tiap ronde. max-new 1 sehingga angka = laju penyerapan prompt saja. Clock dibaca dari perf counter Windows 'Processor Frequency'.",
+  "rounds": 6,
+  "pertoken_raw": [
+    33.3,
+    51.95,
+    51.73,
+    53.16,
+    39.39,
+    47.05
+  ],
+  "chunked_raw": [
+    136.17,
+    94.14,
+    139.7,
+    119.05,
+    124.13,
+    62.33
+  ],
+  "llama_raw": [
+    325.46,
+    293.86,
+    271.49,
+    294.22,
+    316.22,
+    257.92
+  ],
+  "pertoken_median": 49.39,
+  "chunked_median": 121.59,
+  "llama_median": 294.037464,
+  "pertoken_cv_pct": 16.0,
+  "chunked_cv_pct": 23.9,
+  "llama_cv_pct": 8.0,
+  "chunk_vs_pertoken": 2.461834379429034,
+  "chunk_vs_llama": 0.41351873446983617,
+  "clock_min_mhz": 2774,
+  "clock_max_mhz": 3078,
+  "clock_median_pct_of_max": 86.5,
+  "tok_s_per_ghz": {
+    "pertoken": 17.1,
+    "chunked": 41.8,
+    "llama": 103.8
+  },
+  "ratio_cv_pct": 22.2
+}

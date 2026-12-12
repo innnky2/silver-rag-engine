@@ -1,0 +1,53 @@
+{
+  "schema": "ours.compare_llama.v1",
+  "created_utc": "2026-12-12T04:55:26Z",
+  "model": "C:\\Users\\idepa\\Downloads\\magang\\coba-llamacpp\\models\\Qwen3.5-0.8B-Q4_0.gguf",
+  "threads": 6,
+  "max_new": 64,
+  "ours_flags": [],
+  "rounds": 10,
+  "ours_decode_median": 36.625,
+  "llama_tg_median": 37.205,
+  "paired_decode_ratio_median": 0.9806553244309583,
+  "paired_decode_ratio_min": 0.8799786153434912,
+  "paired_decode_ratio_max": 1.010365521003819,
+  "ours_prefill_median": 37.18,
+  "llama_pp_median": 298.87,
+  "paired_prefill_ratio_median": 0.12326979415546588,
+  "ours_raw": [
+    34.3,
+    34.4,
+    37.0,
+    37.0,
+    36.6,
+    36.4,
+    36.9,
+    32.9,
+    36.7,
+    36.8
+  ],
+  "llama_raw": [
+    35.2,
+    36.6,
+    37.6,
+    36.7,
+    37.4,
+    37.3,
+    37.1,
+    37.4,
+    37.3,
+    37.1
+  ],
+  "paired_ratios": [
+    0.972,
+    0.938,
+    0.983,
+    1.01,
+    0.978,
+    0.975,
+    0.993,
+    0.88,
+    0.983,
+    0.992
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_0.gguf",
+  "threads": 6,
+  "prompt_tokens": 520,
+  "note": "Diukur ulang 12 Des 2026 dengan build-gpp/ours.exe (rebuild 17:39). max-new 1, greedy, prompt sama dengan results/prefill_prompt.txt. Chunked = default (blok 64 token), per-token = --no-batch-prefill. llama.cpp = llama-bench -p 512 -n 0 -t 6 -ngl 0.",
+  "chunked_runs": [
+    159.41,
+    133.2,
+    121.75
+  ],
+  "pertoken_runs": [
+    59.38,
+    59.19,
+    59.64
+  ],
+  "llama_pp512_runs": [
+    315.51933,
+    299.031116,
+    332.083135
+  ],
+  "chunked_median": 133.2,
+  "pertoken_median": 59.38,
+  "llama_pp512_median": 315.51933,
+  "chunked_vs_pertoken": 2.243179521724486,
+  "chunked_vs_llama": 0.42216113985789705
+}

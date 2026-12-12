@@ -1,0 +1,39 @@
+{
+  "schema": "ours.ab.v1",
+  "created_utc": "2026-12-12T02:01:53Z",
+  "a": "C:\\Users\\idepa\\Downloads\\magang\\ours-engine\\build-gpp\\ours.exe",
+  "b": "C:\\Users\\idepa\\Downloads\\magang\\ours-engine\\build-gpp\\ours.exe",
+  "model": "C:\\Users\\idepa\\Downloads\\magang\\coba-llamacpp\\models\\stories15M.Q4_0.gguf",
+  "threads": 6,
+  "max_new": 64,
+  "rounds": 8,
+  "a_decode_median": 1019.005,
+  "b_decode_median": 1127.18,
+  "paired_b_over_a_median": 1.1026892843057023,
+  "paired_b_over_a_min": 1.0290931438928357,
+  "paired_b_over_a_max": 1.1992932031991854,
+  "a_prefill_median": 1131.305,
+  "b_prefill_median": 1233.25,
+  "paired_prefill_b_over_a_median": 1.090664989831083,
+  "out_ids_identical": false,
+  "a_raw": [
+    921.76,
+    1016.5,
+    971.76,
+    1076.67,
+    960.02,
+    1082.88,
+    1021.51,
+    1114.15
+  ],
+  "b_raw": [
+    1052.8,
+    1096.16,
+    1109.92,
+    1157.75,
+    987.95,
+    1144.44,
+    1225.09,
+    1255.66
+  ]
+}

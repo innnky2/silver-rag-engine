@@ -1,0 +1,12 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_0.gguf",
+  "threads": 6,
+  "prompt_tokens": 521,
+  "note": "Diukur di ours-engine, prompt 521 token dari teks yang sama, max-new 1, 6 thread. llama.cpp = pp512 (3 run, median).",
+  "stages": [
+    { "label": "per-token, lm_head tiap token", "tok_s": 36.03, "seconds": 14.460 },
+    { "label": "+ lm_head hanya token terakhir", "tok_s": 54.97, "seconds": 9.477 },
+    { "label": "+ chunked GEMM (64 token)", "tok_s": 105.98, "seconds": 4.916 }
+  ],
+  "llama_pp512_runs": [376.40, 360.62, 368.72]
+}

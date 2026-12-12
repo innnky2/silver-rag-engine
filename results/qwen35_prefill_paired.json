@@ -1,0 +1,76 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_0.gguf",
+  "threads": 6,
+  "cpu": "AMD Ryzen 5 7535HS, 6C/12T, 3301 MHz max",
+  "ours_prompt_tokens": 520,
+  "llama_prompt_tokens": 512,
+  "note": "Berpasangan per ronde, urutan dibalik tiap ronde. Ours = chunked GEMM default (blok 64 token), max-new 1. llama = llama-bench -p 512 -n 0 -r 1 -t 6 -ngl 0. Clock dibaca dari perf counter Windows 'Processor Frequency' sebelum dan sesudah tiap run.",
+  "rounds": 8,
+  "ours_raw": [
+    140.51,
+    160.61,
+    163.88,
+    163.77,
+    165.3,
+    160.99,
+    158.38,
+    165.65
+  ],
+  "llama_raw": [
+    337.62,
+    338.1,
+    362.3,
+    333.06,
+    342.13,
+    346.05,
+    344.31,
+    321.06
+  ],
+  "ours_mhz": [
+    2801,
+    2940,
+    2746,
+    2802,
+    2802,
+    2829,
+    2746,
+    2718
+  ],
+  "llama_mhz": [
+    2774,
+    2801,
+    2774,
+    2884,
+    2690,
+    2774,
+    2774,
+    2912
+  ],
+  "ours_median": 162.38,
+  "llama_median": 340.11571349999997,
+  "ours_cv_pct": 4.8,
+  "llama_cv_pct": 3.2,
+  "ours_tok_s_per_ghz": 58.1,
+  "llama_tok_s_per_ghz": 122.9,
+  "clock_range_mhz": [
+    2690,
+    2940
+  ],
+  "clock_pct_of_max_median": 84.4,
+  "corr_clock_throughput_ours": -0.12,
+  "corr_clock_throughput_llama": -0.64,
+  "paired_ratio_median": 0.4701283570745797,
+  "paired_ratio_min": 0.4161834025324506,
+  "paired_ratio_max": 0.5159538730945713,
+  "paired_ratio_cv_pct": 5.9,
+  "paired_ratios": [
+    0.416,
+    0.475,
+    0.452,
+    0.492,
+    0.483,
+    0.465,
+    0.46,
+    0.516
+  ]
+}
