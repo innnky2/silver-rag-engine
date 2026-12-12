@@ -1,0 +1,144 @@
+{
+  "decode_stages": [
+    {
+      "label": "Q4_0 int8 (baseline)",
+      "median": 0.775,
+      "lo": 0.671,
+      "hi": 1.176,
+      "ours": 26.655,
+      "llama": 34.870000000000005,
+      "rounds": 10,
+      "kind": null,
+      "files": [
+        "qwen35_4bit_10r.json"
+      ]
+    },
+    {
+      "label": "+ packed Q4_0 body",
+      "median": 0.986,
+      "lo": 0.905,
+      "hi": 1.104,
+      "ours": 37.34,
+      "llama": 37.875,
+      "rounds": 10,
+      "kind": null,
+      "files": [
+        "qwen35_q4p_t6.json"
+      ]
+    },
+    {
+      "label": "+ packed Q8_0 head",
+      "median": 1.033,
+      "lo": 0.952,
+      "hi": 1.072,
+      "ours": 38.165000000000006,
+      "llama": 37.09,
+      "rounds": 10,
+      "kind": null,
+      "files": [
+        "qwen35_q4p_q8p_t6.json"
+      ]
+    },
+    {
+      "label": "shipped\n(80 paired rounds)",
+      "median": 1.064,
+      "lo": 0.945,
+      "hi": 1.203,
+      "ours": 39.39,
+      "llama": 37.0,
+      "rounds": 80,
+      "kind": null,
+      "files": [
+        "qwen35_ship_t6.json",
+        "qwen35_rerun1_t6.json",
+        "qwen35_rerun2_t6.json",
+        "qwen35_final_report_t6.json",
+        "qwen35_batchprefill_t6.json",
+        "qwen35_verify_t6.json"
+      ]
+    },
+    {
+      "label": "2-bit LUT\n(rejected)",
+      "median": 1.409,
+      "lo": 1.098,
+      "hi": 1.633,
+      "ours": 43.115,
+      "llama": 30.994999999999997,
+      "rounds": 8,
+      "kind": "reject",
+      "files": [
+        "qwen35_lut2_vs_llama.json"
+      ]
+    }
+  ],
+  "prefill": {
+    "model": "Qwen3.5-0.8B-Q4_0.gguf",
+    "threads": 6,
+    "cpu": "AMD Ryzen 5 7535HS, 6C/12T, 3301 MHz max",
+    "ours_prompt_tokens": 521,
+    "llama_prompt_tokens": 512,
+    "max_new": 1,
+    "sessions": 2,
+    "rounds": 12,
+    "note": "Dua sesi digabung, tiap sesi mengukur tiga jalur berpasangan dalam ronde yang sama dengan urutan dirotasi. max-new 1 sehingga angka = laju penyerapan prompt saja. tok/s/GHz memakai clock median sesi sebagai pembagi bersama, karena semua jalur berjalan pada clock yang sama.",
+    "pertoken_raw": [
+      57.53,
+      62.01,
+      58.36,
+      60.04,
+      24.51,
+      48.78,
+      33.3,
+      51.95,
+      51.73,
+      53.16,
+      39.39,
+      47.05
+    ],
+    "chunked_raw": [
+      154.69,
+      167.23,
+      158.97,
+      157.94,
+      68.89,
+      85.54,
+      136.17,
+      94.14,
+      139.7,
+      119.05,
+      124.13,
+      62.33
+    ],
+    "llama_raw": [
+      371.94,
+      340.8,
+      340.11,
+      339.26,
+      300.12,
+      277.8,
+      325.46,
+      293.86,
+      271.49,
+      294.22,
+      316.22,
+      257.92
+    ],
+    "pertoken_median": 51.84,
+    "chunked_median": 130.14999999999998,
+    "llama_median": 308.17,
+    "pertoken_cv_pct": 22.3,
+    "chunked_cv_pct": 28.7,
+    "llama_cv_pct": 10.5,
+    "chunk_vs_pertoken": 2.510609567901234,
+    "chunk_vs_llama": 0.4223318298341823,
+    "ratio_cv_pct": 23.3,
+    "clock_min_mhz": 2635,
+    "clock_max_mhz": 3078,
+    "clock_median_pct_of_max": 84.8,
+    "tok_s_per_ghz": {
+      "pertoken": 18.5,
+      "chunked": 46.5,
+      "llama": 110.0
+    }
+  }
+}
