@@ -1,4 +1,4 @@
-// test_hlq.cpp — tests for HLQ bit-serial path (no model file needed).
+// test_hlq.cpp: tests for HLQ bit-serial path (no model file needed).
 // Covers: plane-interleave roundtrip, nibble unpack roundtrip, packed-file
 // path == per-group path, interleaved path == per-group path.
 #include <cmath>
@@ -11,7 +11,7 @@ static int fails = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); ++fails; } } while (0)
 
 int main() {
-  // 1) Interleave roundtrip (q=2, ngroups=37, odd size).
+  // Interleave roundtrip (q=2, ngroups=37, odd size).
   {
     const int q = 2;
     const size_t ng = 37;
@@ -29,7 +29,7 @@ int main() {
     for (size_t g = 0; g < ng; ++g) if (q0[g] != p0[g] || q1[g] != p1[g]) eq = false;
     CHECK(eq, "interleave roundtrip");
   }
-  // 2) Nibble unpack roundtrip (odd n).
+  // Nibble unpack roundtrip (odd n).
   {
     uint8_t packed[3] = {0x21, 0x43, 0x05};
     uint8_t nib[5] = {0};
@@ -41,9 +41,9 @@ int main() {
     for (int i = 0; i < 5; ++i) if (nib2[i] != nib[i]) eq = false;
     CHECK(eq, "unpack alias identical");
   }
-  // 3) Packed/interleaved/pergroup/ref agree on a {0,1}-bit instance.
-  // (Packed planes store 1 bit per group, so with nibble values in {0,1}
-  // the unpacked groups are identical and every path must match.)
+  // Packed, interleaved, pergroup and ref agree on a {0,1}-bit instance.
+  // Packed planes store 1 bit per group, so with nibble values in {0,1}
+  // the unpacked groups are identical and every path must match.
   {
     const int q = 2;
     const size_t ng = 40;

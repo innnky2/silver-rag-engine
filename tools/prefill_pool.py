@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Merge the two prefill sessions into one pooled record.
 
-Session A ran while the machine was idle; session B collided with background load
-in two of its six rounds (every arm fell together). Pooling the 12 paired rounds
-and taking medians keeps the contaminated rounds from deciding the number, the
-same way the decode figure pools 80 rounds over 6 sessions.
-
-The raw arrays from session A were read off the run log because that JSON was
-overwritten by session B.
+Session A ran while the machine was idle; session B collided with background
+load in two of its six rounds. Pooling the 12 paired rounds and taking medians
+keeps the contaminated rounds from deciding the number. The raw arrays from
+session A were read off the run log because that JSON was overwritten by B.
 """
 import json
 import statistics as st
+
+import envcfg
+
+MAX_MHZ = envcfg.get_float("MAX_MHZ", 3301.0)
 
 A = {
     "pertoken_raw": [57.53, 62.01, 58.36, 60.04, 24.51, 48.78],
@@ -20,8 +21,7 @@ A = {
     "clock_max_mhz": 2996,
     "clock_median_pct_of_max": 83.2,
 }
-B = json.load(open(r"results\qwen35_prefill_threeway.json", encoding="utf-8"))
-MAX_MHZ = 3301.0
+B = json.load(open(envcfg.resolve(r"results\qwen35_prefill_threeway.json"), encoding="utf-8"))
 
 
 def cv(xs):

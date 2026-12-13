@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-"""compare_llama.py - interleaved ours-vs-llama.cpp comparison.
+"""compare_llama.py: interleaved ours-vs-llama.cpp comparison.
 
-The only defensible way to claim "faster than llama.cpp" on a laptop that
-throttles: run both engines inside the same round, alternate the order, and
-report the paired ratio. Absolute numbers from different sessions are not
-comparable and the script says so.
-
-Per round: one `ours run` and one `llama-bench` with the same thread count,
-same max_new, greedy. llama-bench is asked for a single repetition (-r 1) so it
-measures the same short burst ours does; its own -r would smooth over the
-thermal state that ours experiences.
+Per round: one `ours run` and one `llama-bench` with the same threads, max_new
+and greedy decoding, order alternated, and -r 1 so llama-bench measures the same
+short burst. Only the paired ratio is defensible on a throttling laptop.
 
 Usage:
   python tools/compare_llama.py --model M.gguf --bench llama-bench.exe \
@@ -25,6 +19,8 @@ import statistics
 import subprocess
 import sys
 import time
+
+import envcfg
 
 PROMPT = "Once upon a time there was a little girl named Lily."
 RE_DECODE = re.compile(r"decode=([0-9.]+)s \(([0-9.]+) tok/s\)")
@@ -61,16 +57,20 @@ def llama(bench, model, threads, max_new):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default="build-gpp/ours.exe")
-    ap.add_argument("--bench", required=True)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--exe", default=envcfg.get("OURS", "build-gpp/ours.exe"))
+    ap.add_argument("--bench", default=envcfg.get("BENCH"), help="llama-bench path (default: .env BENCH)")
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--max-new", type=int, default=64)
-    ap.add_argument("--rounds", type=int, default=8)
+    ap.add_argument("--rounds", type=int, default=envcfg.get_int("ROUNDS", 8))
     ap.add_argument("--cooldown-s", type=float, default=60.0)
     ap.add_argument("--ours-flags", default="")
     ap.add_argument("--out", default=os.path.join("results", "compare_llama.json"))
     args = ap.parse_args()
+    if not args.bench or not args.model:
+        ap.error("--bench and --model are required (set BENCH/MODEL in .env)")
+    args.exe, args.bench, args.model = (envcfg.resolve(args.exe), envcfg.resolve(args.bench),
+                                        envcfg.resolve(args.model))
     for p in (args.exe, args.bench, args.model):
         if not os.path.isfile(p):
             print(f"missing: {p}", file=sys.stderr)

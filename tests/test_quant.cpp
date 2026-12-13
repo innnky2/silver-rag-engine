@@ -1,4 +1,4 @@
-// test_quant.cpp — tests for quant.h.
+// test_quant.cpp: tests for quant.h.
 // Build: g++ -std=c++17 -Iinclude tests/test_quant.cpp src/quant.cpp -o /tmp/t_quant
 // Run: /tmp/t_quant  (exit 0 = PASS, non-zero = FAIL)
 #include <cmath>
@@ -136,7 +136,7 @@ static void test_k_quants_golden() {
   CHECK(ok, "q3_k ok");
   if (ok) CHECK(std::fabs(out[0] - 128.0f) < 1e-3, "q3_k y0");
   // Q4_K: dall=1.0, dmin=0.5, scales[0]=1 (b[4]), scales[8]=2 (b[12]) ->
-  // d1=1,m1=1; qs=0 -> y[0..31] = -1; y[32] = 0 (d2=m2=0).
+  // d1=1,m1=1. qs=0, so y[0..31] = -1 and y[32] = 0 (d2=m2=0).
   uint8_t k4[144];
   std::memset(k4, 0, 144);
   k4[0] = 0x00; k4[1] = 0x3C; k4[2] = 0x00; k4[3] = 0x38;

@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """Plot Qwen3.5-0.8B decode and prefill results for ours-engine.
 
-Reads the paired-run JSONs in results/ (no hand-typed ratios) and writes:
-  benc_plot/decode_qwen35.png
-  benc_plot/prefill_qwen35.png
-  benc_plot/data_used.json
-
-Only llama.cpp runs on the same machine, same thread count and same file are
-used; every number comes from an interleaved ours/llama round.
+Reads the paired-run JSONs in results/ (no hand-typed ratios) and writes
+benc_plot/decode_qwen35.png, prefill_qwen35.png and data_used.json. Only
+llama.cpp runs on the same machine, thread count and file are used.
 """
 import json
 import os
@@ -44,7 +40,7 @@ def median(xs):
     return s[len(s) // 2]
 
 
-# --- decode: one row per optimisation stage -------------------------------
+# decode: one row per optimisation stage
 STAGES = [
     ("Q4_0 int8 (baseline)", ["qwen35_4bit_10r.json"], None),
     ("+ packed Q4_0 body", ["qwen35_q4p_t6.json"], None),
@@ -158,11 +154,9 @@ fig.savefig(os.path.join(OUT, "decode_qwen35.png"), bbox_inches="tight",
             pad_inches=0.02, facecolor="white")
 plt.close(fig)
 
-# --- prefill -------------------------------------------------------------
-# Three arms measured inside the same round, so the ratio is paired and the
-# absolute numbers carry the session's noise. Whiskers are the min-max of those
-# rounds; CV and the clock range are printed on the figure because that is what
-# makes two sessions disagree.
+# prefill: three arms measured inside the same round, so the ratio is paired.
+# Absolute numbers carry the session's noise, whiskers are the min-max of those
+# rounds, and CV plus the clock range are printed on the figure.
 pf = load("qwen35_prefill_pooled.json")
 pt, ck, ll = pf["pertoken_median"], pf["chunked_median"], pf["llama_median"]
 gains = {"pt": pt, "ck": ck, "ll": ll}

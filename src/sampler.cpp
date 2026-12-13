@@ -1,4 +1,4 @@
-// sampler.cpp — greedy/temp/top-k/top-p/min-p.
+// sampler.cpp: greedy/temp/top-k/top-p/min-p.
 #include "sampler.h"
 
 #include <algorithm>
@@ -20,10 +20,9 @@ double rand01(uint64_t& s) {
   return (double)(xorshift64(s) >> 11) * (1.0 / 9007199254740992.0);
 }
 
-// First index holding the maximum value: identical result to a serial
-// "best = i if logits[i] > logits[best]" scan (ties keep the earlier index),
-// but the search runs 8 lanes wide. The serial scan was 0.097 ms/token, about
-// 15% of decode time, because of a loop-carried dependency on `best`.
+// First index holding the maximum value, same result as a serial `best` scan
+// (ties keep the earlier index) but 8 lanes wide. The serial scan cost
+// 0.097 ms/token, ~15% of decode time, from its loop-carried dependency.
 int32_t argmax_first(const float* v, size_t n) {
 #if defined(__AVX2__)
   size_t i = 0;

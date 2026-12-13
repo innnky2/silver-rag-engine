@@ -1,5 +1,5 @@
 #pragma once
-// bench.h — benchmark entry points (run on GGUF files).
+// bench.h: benchmark entry points (run on GGUF files).
 #include <string>
 
 namespace ours {

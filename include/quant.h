@@ -1,5 +1,5 @@
 #pragma once
-// quant.h — dequant/quant for GGUF types.
+// quant.h: dequant/quant for GGUF types.
 // Reference: GGML dequant semantics (llama.cpp ggml.c), Jacob affine.
 #include <cstddef>
 #include <cstdint>

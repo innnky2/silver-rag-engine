@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""gguf_dump.py - minimal GGUF metadata + tensor table dump (stdlib only).
+"""gguf_dump.py: minimal GGUF metadata + tensor table dump (stdlib only).
 
-Reads the header, every metadata kv pair and every tensor descriptor, then
-prints tensor name, dims, type and bytes. Used to port a new architecture:
-the loader in this engine needs the exact split of fused projections, and the
-GGUF metadata carries the hyperparameters that decide it.
+Prints the header, every metadata kv and every tensor descriptor (name, dims,
+type, bytes). Used to port a new architecture: the loader needs the exact split
+of fused projections.
 """
 from __future__ import annotations
 
 import argparse
 import struct
 import sys
+
+import envcfg
 
 TYPES = {
     0: ("F32", 4), 1: ("F16", 2), 2: ("Q4_0", None), 3: ("Q4_1", None),
@@ -75,10 +76,13 @@ class Reader:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--filter", default="")
     ap.add_argument("--meta-only", action="store_true")
     args = ap.parse_args()
+    if not args.model:
+        ap.error("--model is required (set MODEL in .env)")
+    args.model = envcfg.resolve(args.model)
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:

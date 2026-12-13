@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Re-measure the prefill stages under the documented protocol.
 
-Same model, same 521-token prompt, 6 threads, greedy, max-new 1 so the number
-reported is the prompt ingestion rate and nothing else. The three stages are run
-interleaved (chunked / per-token / chunked / ...) so a thermal drift hits both
-paths equally, then llama.cpp pp512 is measured on the same file.
+Same model, 521-token prompt, 6 threads, greedy, max-new 1 so the number is the
+prompt ingestion rate only. The stages run interleaved (chunked / per-token /
+chunked / ...) so thermal drift hits both paths, then llama.cpp pp512 is
+measured on the same file.
 """
 import json
 import re
@@ -12,11 +12,14 @@ import statistics as st
 import subprocess
 import time
 
-OURS = r"build-gpp\ours.exe"
-BENCH = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\llama-bin\llama-bench.exe"
-MODEL = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\models\Qwen3.5-0.8B-Q4_0.gguf"
-PROMPT = open(r"results\prefill_prompt.txt", encoding="utf-8").read().strip()
-ROUNDS = 3
+import envcfg
+
+OURS = envcfg.path("OURS", "build-gpp/ours.exe")
+BENCH = envcfg.path("BENCH")
+MODEL = envcfg.path("MODEL")
+PROMPT = envcfg.text("PROMPT_FILE", "results/prefill_prompt.txt").strip()
+ROUNDS = envcfg.get_int("VERIFY_ROUNDS", 3)
+MAX_MHZ = envcfg.get_float("MAX_MHZ", 3301.0)
 
 RE_PREFILL = re.compile(r"prefill=([0-9.]+)s \(([0-9.]+) tok/s\)")
 RE_TOKENS = re.compile(r"prompt_tokens=(\d+)")

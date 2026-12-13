@@ -1,20 +1,12 @@
-// lut2.cpp - 2-bit weights, 4-bit-indexed LUT per 4 weights, AVX2 vpshufb.
+// lut2.cpp: 2-bit weights, 4-bit indexed LUT per 4 weights, AVX2 vpshufb.
 //
-// Design notes that matter for correctness:
-//  * The table depends only on the activations, so it is built once per token
-//    and shared by every output row (this is the whole economic argument of
-//    LUT-GEMM Eq. 2: C_build = 2^g * n/g is independent of m).
-//  * Both bit-planes of a 2-bit code share the same 16-entry table; only the
-//    index differs (plane 0 -> low nibble, plane 1 -> high nibble). So 8 groups
-//    of 4 weights need 8 tables, not 16.
-//  * `_mm256_shuffle_epi8` uses the 16-byte table of the *same* 128-bit lane,
-//    so one load holds table(group 2j) in lane 0 and table(group 2j+1) in
-//    lane 1 and one instruction serves both groups.
-//  * Table entries are quantised to int8 with one scale per 32-value block,
-//    which is what keeps |sum| inside int16 during accumulation.
-//  * Nothing here subtracts a per-weight zero point from the table: the bias
-//    -z*sum(a) is applied once per block in the float epilogue, so it costs one
-//    multiply-add per 16 channels instead of one per lookup.
+// The table depends only on the activations, so it is built once per token and
+// shared by every output row (LUT-GEMM Eq. 2: C_build = 2^g * n/g, independent
+// of m). Both bit planes use one 16-entry table, only the index differs, and
+// _mm256_shuffle_epi8 reads the table of its own 128-bit lane, so one load
+// serves groups 2j and 2j+1. Entries are int8 with one scale per 32-value
+// block, which keeps |sum| inside int16. The -z*sum(a) bias is applied once per
+// block in the float epilogue instead of once per lookup.
 #include "lut2.h"
 
 #include <cmath>

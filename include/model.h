@@ -1,5 +1,5 @@
 #pragma once
-// model.h — llama-arch transformer on GGUF weights.
+// model.h: llama-arch transformer on GGUF weights.
 // Full decode path: embed -> per-layer attn (GQA+RoPE+Q8 KV) -> SwiGLU FFN
 // -> output_norm -> lm_head -> sampler.
 #include <cstdint>
@@ -26,7 +26,7 @@ struct LlamaDims {
   int32_t vocab = 0;
   float norm_eps = 1e-5f;
   float rope_theta = 10000.0f;
-  // YaRN / linear scaling (GGUF rope.scaling.* when present; 1.0 = off).
+  // YaRN / linear scaling (GGUF rope.scaling.* when present, 1.0 = off).
   float rope_scale = 1.0f;
   float rope_beta_fast = 32.0f;  // llama.cpp YaRN defaults
   float rope_beta_slow = 1.0f;

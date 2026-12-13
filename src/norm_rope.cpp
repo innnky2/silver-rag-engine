@@ -1,4 +1,6 @@
-// norm_rope.cpp — math kernels.
+// norm_rope.cpp: math kernels.
+// Provenance: yarn_corr_dim and yarn_ramp follow llama.cpp (MIT), Copyright
+// (c) 2023-2026 The ggml authors. See THIRD_PARTY_NOTICES.md.
 #include "norm_rope.h"
 
 #include <cmath>
@@ -7,10 +9,9 @@
 namespace ours {
 
 namespace {
-// cos/sin table for one (theta, head_dim, pos). rope_inplace is called 12 times
-// per token (Q and K for 6 layers) with identical arguments, and the old code
-// recomputed pow+cos+sin for every head of every call: 1080 transcendental
-// calls per token, 0.053 ms. One table per position removes all but 24.
+// cos/sin table for one (theta, head_dim, pos). rope_inplace runs 12 times per
+// token with identical arguments, so one table per position replaces 1080
+// transcendental calls per token (0.053 ms) with 24.
 struct RopeTable {
   float theta = -1.0f;
   size_t head_dim = 0, pos = 0;
@@ -35,7 +36,7 @@ void rope_inplace(float* x, size_t head_dim, size_t pos, float theta,
   if (!t.valid || t.theta != theta || t.head_dim != head_dim || t.pos != pos) {
     t.c.resize(npair);
     t.s.resize(npair);
-    // Same expression order as before: freq = theta^(-2i/d), ang = pos*freq.
+    // freq = theta^(-2i/d), ang = pos*freq (llama.cpp expression order).
     for (size_t i = 0; i < npair; ++i) {
       const float freq = 1.0f / std::pow(theta, (float)(2 * i) / (float)head_dim);
       const float ang = (float)pos * freq;
@@ -81,7 +82,7 @@ void rope_inplace_scaled(float* x, size_t head_dim, size_t pos, float theta,
     return;
   }
   // YaRN active (llama.cpp rope_yarn, ext_factor=1): low dims keep the
-  // original frequency, high dims take the interpolated theta/scale; mscale
+  // original frequency, high dims take the interpolated theta/scale, and mscale
   // folds the attention temperature into the rotated vectors.
   float low = yarn_corr_dim((float)head_dim, (float)orig_ctx, beta_fast, theta);
   float high = yarn_corr_dim((float)head_dim, (float)orig_ctx, beta_slow, theta);
@@ -94,7 +95,7 @@ void rope_inplace_scaled(float* x, size_t head_dim, size_t pos, float theta,
   std::vector<float> ctab(npair), stab(npair);
   for (size_t i = 0; i < npair; ++i) {
     // theta_p is the pair FREQUENCY (1/period growth), matching rope_inplace:
-    // freq = theta^{-2p/d}. theta_interp scales it by 1/scale; the NTK-by-parts
+    // freq = theta^{-2p/d}. theta_interp scales it by 1/scale, and the NTK-by-parts
     // mix keeps the original frequency at low dims (high freq) and takes the
     // interpolated one at high dims (low freq) - llama.cpp rope_yarn exactly.
     const float theta_p = 1.0f / std::pow(theta, (float)(2 * i) / (float)head_dim);

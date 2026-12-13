@@ -1,32 +1,20 @@
 #!/usr/bin/env python3
-"""export_hlq_cpu.py — 1-bit plane packer.
+"""export_hlq_cpu.py: 1-bit plane packer.
 
-Reads HLQ quant output and writes packed planes + scales + manifest.
-scales.json is REQUIRED.
+Reads the --resume_quant dir: scales.json is REQUIRED and holds
+{"q", "group_size", "tensors": {name: {"s", "z"}}}, plus <tensor>.bin with raw
+float32 bit-values per plane. "s" is one scale per plane
+(hlq::bitserial_gemv_tmac); per-group scales g=128 (ELUTQ Tables 7-8/12-14) need
+hlq::bitserial_gemv_tmac_pergroup. Q4 tensors that are already binary are
+rejected.
 
-Expected --resume_quant layout (from HLQ-GPTQ / block_ap / e2e_qp):
-  <dir>/
-    scales.json        # {"q": 2, "group_size": 128, "tensors": {"name": {"s": [...], "z": ...}}}
-    <tensor>.bin      # raw float32 bit-values per plane (q * ngroups floats in [0,1])
-  scales.json "s" holds ONE scale per plane (global-scale path in
-  hlq::bitserial_gemv_tmac). Per-group scales g=128 (ELUTQ Tables 7-8/12-14)
-  need quantizer-side per-group output + hlq::bitserial_gemv_tmac_pergroup.
-  Q4 tensors that are already binary are rejected (packs from float
-  bit-values, not from GGUF).
+Output (<save_path>/): hlq_cpu_manifest.json, planes.bin (q planes, each
+(ngroups+7)//8 bytes, 1 bit per group LSB-first), scales.f32, zhat.f32, and a
+per-tensor entry {name, q, ngroups, plane_bytes} in the manifest.
 
-Output (<save_path>/):
-  hlq_cpu_manifest.json
-  planes.bin            # q bit-planes concatenated, each (ngroups+7)//8 bytes,
-                        # 1 bit per group LSB-first (plane j at byte offset
-                        # j*plane_bytes). Consumed by hlq::bitserial_gemv_tmac_packed.
-  scales.f32            # q float32 scales per tensor, concatenated
-  zhat.f32              # per-tensor zhat (single float32, D.2)
-  manifest["tensors"]   # per tensor: {name, q, ngroups, plane_bytes}
-
-A read-back popcount check verifies planes.bin bit counts against the packed
-inputs before exit.
-
-Bit order is the contract consumed by hlq::bitserial_gemv_tmac*().
+A read-back popcount check compares planes.bin bit counts against the packed
+inputs before exit. Bit order is the contract consumed by
+hlq::bitserial_gemv_tmac*().
 """
 from __future__ import annotations
 import argparse

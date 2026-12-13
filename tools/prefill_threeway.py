@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
 """Three-arm interleaved prefill comparison, one session.
 
-Arms: ours token-by-token (--no-batch-prefill), ours chunked GEMM (default), and
-llama.cpp pp512. All three run inside the same round with the order rotated, so
-whatever the laptop does to its clock hits every arm.
-
-Noise indicators written to the JSON:
-  * per-arm coefficient of variation (CV)
-  * clock range from the Windows counter "Processor Frequency"
-  * throughput per GHz for each arm (removes the clock from the comparison)
-  * CV of the per-round ratios, which is what the paired design is for
+Arms: ours token-by-token (--no-batch-prefill), ours chunked GEMM (default) and
+llama.cpp pp512, rotated inside each round so clock drift hits every arm. The
+JSON carries per-arm CV, the clock range, throughput per GHz and the CV of the
+per-round ratios.
 """
 import json
 import re
@@ -17,12 +12,14 @@ import statistics as st
 import subprocess
 import time
 
-OURS = r"build-gpp\ours.exe"
-BENCH = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\llama-bin\llama-bench.exe"
-MODEL = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\models\Qwen3.5-0.8B-Q4_0.gguf"
-PROMPT = open(r"results\prefill_prompt.txt", encoding="utf-8").read()
-ROUNDS = 6
-MAX_MHZ = 3301.0
+import envcfg
+
+OURS = envcfg.path("OURS", "build-gpp/ours.exe")
+BENCH = envcfg.path("BENCH")
+MODEL = envcfg.path("MODEL")
+PROMPT = envcfg.text("PROMPT_FILE", "results/prefill_prompt.txt")
+ROUNDS = envcfg.get_int("THREEWAY_ROUNDS", 6)
+MAX_MHZ = envcfg.get_float("MAX_MHZ", 3301.0)
 RE_PREFILL = re.compile(r"prefill=([0-9.]+)s \(([0-9.]+) tok/s\)")
 
 # rotation keeps each arm in each position of the round

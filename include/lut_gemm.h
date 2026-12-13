@@ -1,16 +1,12 @@
-// lut_gemm.h — H1: INT4(Q4) x INT8(Q8) dot/GEMV without FP dequantization.
+// lut_gemm.h: H1 INT4 (Q4) x INT8 (Q8) dot/GEMV without FP dequantization.
 //
-// Affine quantization (Jacob et al., CVPR 2018, arXiv:1712.05877, Eq.1):
-//   dot = d_w * d_x * ( SUM(w_nib * x) - 8 * SUM(x) ).
-// The zero-point correction is hoisted outside the hot loop; the inner loop
-// is pure integer math with a single FP scale at the end (cf. LUT-GEMM,
-// Park et al., ICLR 2024, arXiv:2206.09557; T-MAC, Wei et al., EuroSys 2025,
-// arXiv:2407.00088). AVX2 uses _mm256_maddubs_epi16 + _mm256_madd_epi16
-// (cf. gemmlowp, QNNPACK, llama.cpp GGML Q4 kernels).
+// dot = d_w * d_x * (SUM(w_nib * x) - 8 * SUM(x)), and the -8 correction is hoisted
+// outside the hot loop, leaving integer math and one FP scale at the end
+// (Jacob et al., CVPR 2018, LUT-GEMM, ICLR 2024, T-MAC, EuroSys 2025).
+// AVX2 uses _mm256_maddubs_epi16 + _mm256_madd_epi16.
 //
-// SATURATION LIMIT: maddubs saturates per pair to [-32768,32767]. Safe for
-// |x| <= 100 and n <= 4096 per 32-bit partial accumulator. The bench asserts
-// checksum against the FP reference; on mismatch the kernel is wrong.
+// Saturation limit: maddubs saturates per pair to [-32768,32767], safe for
+// |x| <= 100 and n <= 4096 per 32-bit partial accumulator.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -30,7 +26,7 @@ float q4_q8_dot(std::size_t n, const uint8_t* q4, float d_w,
 // Serial dispatch (correctness baseline for checksums).
 void q4_q8_gemv(std::size_t m, std::size_t n, const uint8_t* const* rows,
                 float d_w, const int8_t* q8, float d_x, float* out);
-// Threaded dispatch over rows (one-shot: spawns + joins threads per call;
+// Threaded dispatch over rows (one-shot: spawns and joins threads per call,
 // the spawn cost is included in measured time). Timed runs must use
 // q4_q8_gemv_mt_pool() (persistent pool) instead.
 // nthreads<=1 falls back to the serial version above.
@@ -41,7 +37,7 @@ void q4_q8_gemv_mt(std::size_t m, std::size_t n, const uint8_t* const* rows,
 // H4 tiled layout: matrix m rows x n cols stored as tiles of 32 rows.
 // Each tile holds 32 rows contiguously, each row (n+1)/2 bytes.
 // Tiled bytes (padded last tile): tiled_bytes(m, n). Buffers should be
-// 64B-aligned; correctness never depends on alignment.
+// 64B-aligned, though correctness never depends on alignment.
 // Rationale (Goto & van de Geijn, 2008, cache blocking): grouping rows in
 // tiles keeps the shared activation vector hot in L1/L2 across the tile.
 std::size_t q4_tiled_bytes(std::size_t m, std::size_t n);
@@ -52,8 +48,8 @@ void q4_q8_gemv_tiled(std::size_t m, std::size_t n, const uint8_t* tiled,
                       int nthreads, bool pin_threads);
 
 // Single-row layout normalize: prod nibble rows are already streaming
-// for one row; matrix-level tiling lives in pack_q4_tiled_mat() below.
-// Validated copy (null/size checks, 32-nibble block walk); never changes
+// for one row, while matrix-level tiling lives in pack_q4_tiled_mat() below.
+// Validated copy (null/size checks, 32-nibble block walk) that never changes
 // the permutation, hence never breaks q4_q8_dot.
 void pack_q4_tiled(std::size_t n, const uint8_t* in, uint8_t* out);
 
@@ -61,7 +57,7 @@ void pack_q4_tiled(std::size_t n, const uint8_t* in, uint8_t* out);
 // each byte holds 4 2-bit weights (values 0..3, meaning via per-group scale/zp).
 // A 256-entry LUT is built from 4 int8 activations, then dot = sum of lookups.
 // lut2_dot: exact scalar gather + AVX2 32-wide vectorized add-tree (no
-// shuffle_epi8 LUT lookup is claimed; the shuffle form is future work).
+// shuffle_epi8 LUT lookup is claimed, the shuffle form is future work).
 // NOT used by the Q4 PKL model path (kept for ternary checkpoints).
 void build_lut2(const int8_t act[4], int scale, int lut[256]);
 int lut2_dot(std::size_t ngroups, const uint8_t* w2, const int lut[256]);

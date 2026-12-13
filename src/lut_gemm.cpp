@@ -1,12 +1,9 @@
-// lut_gemm.cpp — H1 implementation.
+// lut_gemm.cpp: H1 implementation.
 //
-// Theory references for the instruction choice:
-//   - Jacob et al., CVPR 2018 (arXiv:1712.05877), Sec. 2.2: integer-only
-//     matmul with 8-bit operands and 32-bit accumulator.
-//   - Park et al., LUT-GEMM, ICLR 2024 (arXiv:2206.09557): eliminating the
-//     dequant step is the measured win (2.1x vs OPTQ, OPT-175B 3-bit).
-//   - Wei et al., T-MAC, EuroSys 2025 (arXiv:2407.00088): CPU mpGEMM is
-//     dominated by dequant overhead; LUT/integer path scales with bit-width.
+// Integer-only matmul (Jacob et al., CVPR 2018, Sec. 2.2): 8-bit operands,
+// 32-bit accumulator. LUT-GEMM (Park et al., ICLR 2024) and T-MAC (Wei et al.,
+// EuroSys 2025) both attribute the win to removing dequant overhead, not to
+// extra bandwidth.
 #include "lut_gemm.h"
 #include "quant.h"
 #include "threadpool.h"
@@ -53,7 +50,7 @@ float q4_q8_dot(std::size_t n, const uint8_t* q4, float d_w,
                 const int8_t* q8, float d_x) {
 #if defined(OURS_AVX2)
   // 16 weights per step: unpack 8 Q4 bytes -> 16 nibbles,
-  // then 128-bit integer dot (16 lanes exactly; 256-bit loads would
+  // then 128-bit integer dot (16 lanes exactly, because 256-bit loads would
   // over-read tmp[16]/q8[16] and pollute the accumulator).
   const __m128i ones16 = _mm_set1_epi16(1);
   __m128i acc4 = _mm_setzero_si128();  // 4 x int32
@@ -187,7 +184,7 @@ int lut2_dot(std::size_t ngroups, const uint8_t* w2, const int lut[256]) {
 #endif
 }
 
-// ---- H4: aligned arena + pinning helpers (private) ----
+// H4: aligned arena + pinning helpers (private).
 namespace {
 void* aligned_malloc(std::size_t n, std::size_t a) {
 #if defined(_WIN32)
@@ -376,7 +373,8 @@ void q4_blockscales_gemv_tiled_serial(std::size_t m, std::size_t n,
   }
 }
 
-// AVX2 Q4_0 x Q8_0 ported from ggml (llama.cpp, MIT):
+// AVX2 Q4_0 x Q8_0 ported from ggml (llama.cpp, MIT), Copyright (c) 2023-2026
+// The ggml authors. Modified for this engine, see THIRD_PARTY_NOTICES.md.
 // ggml/src/ggml-cpu/arch/x86/quants.c, ggml_vec_dot_q4_0_q8_0.
 #if defined(__AVX2__)
 static inline float k_hsum_f8(const __m256 v) {

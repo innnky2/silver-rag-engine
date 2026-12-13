@@ -1,20 +1,12 @@
 #pragma once
-// threadpool.h - persistent thread pool with a spin-then-sleep barrier.
+// threadpool.h: persistent thread pool with a spin-then-sleep barrier.
 //
-// Thread count semantics: ThreadPool(n) uses n threads for work, counting the
-// calling thread. n-1 workers are spawned and the caller executes one chunk of
-// every parallel_for, so "-t 6" means six threads are running, the same
-// meaning it has in llama.cpp.
-//
-// Hot path: the caller publishes the job, bumps a generation counter, runs its
-// own chunk, then spin-waits for the remaining workers. There is no condition
-// variable, no mutex and no heap allocation in that path. Workers spin briefly
-// on the generation counter and only fall back to sleeping when idle, so a
-// decode loop that dispatches every few microseconds never pays a futex wake.
-//
-// Measured on the 288x288 decode shape: the previous condvar+std::function
-// design cost 20.8 us per dispatch at 6 threads (0.89 ms/token of pure sync);
-// this design costs ~1-2 us.
+// ThreadPool(n) uses n threads for work, counting the calling thread, so "-t 6"
+// means six threads are running, the same meaning it has in llama.cpp. The
+// caller publishes the job, bumps a generation counter, runs its own chunk and
+// spin-waits for the rest: no condition variable, mutex or allocation in that
+// path. Workers spin briefly and sleep only when idle. Dispatch costs ~1-2 us
+// on the 288x288 decode shape.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -74,7 +66,7 @@ class ThreadPool {
   ~ThreadPool() { shutdown(); }
   ThreadPool(const ThreadPool&) = delete;
   ThreadPool& operator=(const ThreadPool&) = delete;
-  // Move ops deleted: worker threads capture `this`; moving thread objects
+  // Move ops deleted: worker threads capture `this`, so moving thread objects
   // would dangle those pointers (silent pool death). Use reset() instead.
   ThreadPool(ThreadPool&& o) noexcept = delete;
   ThreadPool& operator=(ThreadPool&& o) noexcept = delete;
@@ -134,7 +126,7 @@ class ThreadPool {
   void start_(int ntotal, bool pin) {
     if (ntotal < 1) ntotal = 1;
     pin_ = pin;
-    // The caller becomes thread 0 of the pool; workers take cores 1..n-1.
+    // The caller becomes thread 0 of the pool, and workers take cores 1..n-1.
     if (pin_) pin_thread_to_core(0);
     const int nworkers = ntotal - 1;
     workers_.reserve((size_t)nworkers);

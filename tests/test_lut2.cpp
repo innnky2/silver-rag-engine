@@ -2,11 +2,11 @@
 // Build: g++ -std=c++17 -O2 -mavx2 -mfma -mf16c -Iinclude tests/test_lut2.cpp
 //        build-gpp/lut2.o build-gpp/quant.o -o build-gpp/t_lut2
 //
-// Three checks:
-//   1. kernel output == scalar reference that decodes the SAME packed weights
-//      (isolates kernel bugs from quantisation error)
-//   2. error vs the exact f32 dot (quantisation quality; NMSE reported)
-//   3. tables must be per-block consistent: repeated calls give identical bits
+// Checks:
+//   - kernel output == scalar reference that decodes the SAME packed weights
+//     (isolates kernel bugs from quantisation error)
+//   - error vs the exact f32 dot (quantisation quality, NMSE reported)
+//   - tables must be per-block consistent: repeated calls give identical bits
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -68,7 +68,7 @@ int main() {
   std::printf("KERNEL vs exact f32 : nmse=%.3e (table quant + 2-bit weights)\n", nmse_exact);
   CHECK(nmse_ref < 1e-4, "kernel matches scalar reference");
   CHECK(max_abs_ref_err < max_abs_bound, "kernel within 2% of the largest dot");
-  // 2-bit round-to-nearest is expected around 8% NMSE; the gate only catches a
+  // 2-bit round-to-nearest is expected around 8% NMSE, and the gate only catches a
   // broken packer (e.g. wrong nibble order), not the intrinsic quantisation.
   CHECK(nmse_exact < 0.15, "nmse vs exact f32 within the 2-bit expectation");
 

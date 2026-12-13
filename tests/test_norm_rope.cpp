@@ -1,4 +1,4 @@
-// test_norm_rope.cpp — tests for RMSNorm/RoPE/softmax/silu.
+// test_norm_rope.cpp: tests for RMSNorm/RoPE/softmax/silu.
 // Build: g++ -std=c++17 -Iinclude tests/test_norm_rope.cpp src/norm_rope.cpp -o /tmp/t_nr
 #include <cmath>
 #include <cstdio>
@@ -13,7 +13,7 @@ int main() {
   {
     float x[2] = {3.0f, 4.0f}, w[2] = {1.0f, 1.0f}, y[2];
     ours::rmsnorm(x, w, 2, 0.0f, y);
-    // rms = sqrt((9+16)/2) = sqrt(12.5); y = x / rms
+    // rms = sqrt((9+16)/2) = sqrt(12.5), so y = x / rms
     float rms = std::sqrt(12.5f);
     CHECK(std::fabs(y[0] - 3.0f / rms) < 1e-5 && std::fabs(y[1] - 4.0f / rms) < 1e-5, "rmsnorm");
   }
@@ -51,7 +51,7 @@ int main() {
   }
   {
     // YaRN active: low dims keep original frequency, high dims take
-    // interpolated freq/scale; vectors scale by mscale = 1+0.1*ln(s).
+    // interpolated freq/scale, and vectors scale by mscale = 1+0.1*ln(s).
     // head_dim=128, theta=10000, scale=2, orig=128, pos=200.
     const float mscale = 1.0f + 0.1f * std::log(2.0f);
     float x[128];

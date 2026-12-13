@@ -1,5 +1,5 @@
 #pragma once
-// engine.h — GGUF reader + full llama decode + H1/H4 GEMV primitives.
+// engine.h: GGUF reader + full llama decode + H1/H4 GEMV primitives.
 #include <cstdint>
 #include <string>
 #include <vector>

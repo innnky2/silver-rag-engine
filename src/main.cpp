@@ -1,4 +1,4 @@
-// main.cpp — CLI (info|gemm|kv|h4|spec|run|roofline).
+// main.cpp: CLI (info|gemm|kv|h4|spec|run|roofline).
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -38,7 +38,7 @@ static double now_s() {
 }
 
 int run_roofline(double bw_gbs, double gguf_bytes, double tg_meas) {
-  // bw_gbs is decimal GB/s (1e9 B/s); plafon = bytes_per_s / bytes_per_token.
+  // bw_gbs is decimal GB/s (1e9 B/s), ceiling = bytes_per_s / bytes_per_token.
   // 40-60% of STREAM is healthy, <30% means a config problem (threads, swap,
   // offload, KV).
   constexpr double kHealthyLo = 0.40, kHealthyHi = 0.60, kMisconfig = 0.30;
@@ -288,7 +288,7 @@ int run_kv_real(const std::string& model_path, const std::string& depths) {
     double max_abs = 0.0, se_sum = 0.0;
     long long se_n = 0;
     for (int pp = 0; pp < L; ++pp) {
-      // Cycle weight rows deterministically; slice/pad to [n_head*head_dim].
+      // Cycle weight rows deterministically, then slice/pad to [n_head*head_dim].
       std::vector<float> wk, wv;
       std::string e2;
       size_t rk = (size_t)pp % (kr ? kr : 1), rv = (size_t)pp % (vr ? vr : 1);
@@ -534,7 +534,7 @@ int run_spec_real(const std::string& model_path, const std::string& prompts_path
   }
   std::vector<std::vector<int32_t>> toks;
   for (auto& ln : lines) {
-    // Strip trailing newline only; keep all other whitespace (tokenizer-real).
+    // Strip trailing newline only, keeping all other whitespace (tokenizer-real).
     std::string t = ln;
     while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
     if (t.empty()) continue;

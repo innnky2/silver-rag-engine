@@ -1,4 +1,4 @@
-// hlq_tmac.cpp — ELUTQ-style CPU implementation (Appendix B/D/H.1).
+// hlq_tmac.cpp: ELUTQ-style CPU implementation (Appendix B/D/H.1).
 // Reference: arXiv:2510.19482 v4, Appendix B (Fig.9-10), D.1-D.3 (Fig.13),
 // H.1 + Tables 11-14, Fig.7 (M2/RK3588, 4 threads, batch 1).
 #include "hlq_tmac.h"
@@ -44,8 +44,8 @@ void unpack_planes_interleaved(const uint8_t* in, uint8_t** planes, int q,
 
 void unpack_nibbles(const uint8_t* packed, uint8_t* nibbles, std::size_t n) {
   // Fig.13 decode,  even index = high nibble (byte>>4), odd = low (byte&0x0F).
-  // AVX2, terdiri 32 packed bytes (64 nibbles) per step via _mm256_and/_mm256_srli.
-  // NEON, terdiri 16 packed bytes (32 nibbles) per step via vandq/vshrq + vst2
+  // AVX2 holds 32 packed bytes (64 nibbles) per step via _mm256_and/_mm256_srli.
+  // NEON holds 16 packed bytes (32 nibbles) per step via vandq/vshrq + vst2
   // interleave. Scalar tail.
   if (!packed || !nibbles) return;
 #if defined(OURS_HLQ_NEON)
@@ -119,9 +119,9 @@ void build_lut_g4(const float act[4], float scale, float lut16[16]) {
 }
 
 void mirror_compress16to8(const float lut16[16], float lut8[8]) {
-  // Appendix D.2 storage trick, {0,1}-bit form: keep lut16[0..7]; the upper
-  // Half table stores lut16[0..7]; the upper half is lut16[b]+lut16[15-b] == S.
-  // is S - lut8[15-idx] with S = group full-sum (see lut_lookup_mirror8).
+  // Appendix D.2 storage trick, {0,1}-bit form: keep lut16[0..7], the upper
+  // half is lut16[b] + lut16[15-b] == S, so the complement lookup is
+  // S - lut8[15-idx] with S = group full-sum (see lut_lookup_mirror8).
   for (int i = 0; i < 8; ++i) lut8[i] = lut16[i];
 }
 
@@ -420,7 +420,7 @@ float hlq_dot_row_q2_view(const uint8_t* masks, const float* s, const float* mn,
     const uint8_t m = masks[g];
     const float v0 = lut_lookup_mirror8(lut8, S, (int)(m & 0x0F));
     const float v1 = lut_lookup_mirror8(lut8, S, (int)((m >> 4) & 0x0F));
-    // v = plane0 + 2*plane1 in {0,1,2,3}; w ~= mn + s*v.
+    // v = plane0 + 2*plane1 in {0,1,2,3}, and w ~= mn + s*v.
     acc += (double)s[b] * (double)(v0 + 2.0f * v1) + (double)mn[b] * (double)S;
   }
   return (float)acc;

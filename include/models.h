@@ -1,5 +1,5 @@
 #pragma once
-// models.h — default model selection for the CLI.
+// models.h: default model selection for the CLI.
 //
 // Uncomment EXACTLY ONE line. `--model path.gguf` on the command line always
 // overrides this default. `tools/fetch_models.py` downloads the files named

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""isolate.py - one-factor-at-a-time isolation for ours-engine.
+"""isolate.py: one-factor-at-a-time isolation for ours-engine.
 
-Every configuration changes exactly one factor from the reference:
-
+Every configuration changes one factor from the reference:
   reference   : tiled-32 + ours integer-dot kernel + Q8 KV (no history)
   kernel      : --llama-kernel        (ggml port; same layout, same math)
   layout      : --no-tiled            (same kernel, raw GGML layout)
@@ -11,15 +10,11 @@ Every configuration changes exactly one factor from the reference:
   spec        : --spec 4              (n-gram draft + verify)
   hlq         : --hlq                 (2-bit HLQ requant + LUT)
 
-Protocol:
-  * one model file, one prompt, one thread count, one max_new
-  * 1 warmup run discarded, then N measured runs
-  * prefill and decode are reported separately and never combined
-  * prompt token IDs must match the reference for every config
-  * output token IDs must match the reference for math-equivalent configs
-    (kernel, layout, kv_requant, kv_exact, spec); hlq may differ by design
-
-The model file is never modified, and every run uses the same binary.
+Protocol: one model, prompt, thread count and max_new; one warmup discarded,
+then N measured runs; prefill and decode reported separately. Prompt ids must
+match the reference, and output ids must match for math-equivalent configs
+(hlq may differ by design). The model file is never modified and every run uses
+the same binary.
 """
 from __future__ import annotations
 
@@ -32,6 +27,8 @@ import statistics
 import subprocess
 import sys
 import time
+
+import envcfg
 
 PROMPT = (
     "Once upon a time there was a little girl named Lily. "
@@ -97,8 +94,8 @@ def summarize(samples: list[dict]) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default="build-gpp/ours.exe")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--exe", default=envcfg.get("OURS", "build-gpp/ours.exe"))
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--max-new", type=int, default=64)
     ap.add_argument("--runs", type=int, default=5)
@@ -107,6 +104,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--out", default=os.path.join("results", "isolation.json"))
     args = ap.parse_args()
+    if not args.model:
+        ap.error("--model is required (set MODEL in .env)")
+    args.exe, args.model = envcfg.resolve(args.exe), envcfg.resolve(args.model)
 
     if not os.path.isfile(args.exe):
         print(f"missing executable: {args.exe}", file=sys.stderr)

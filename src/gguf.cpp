@@ -1,4 +1,4 @@
-// gguf.cpp — GGUFv3 reader, full KV spec.
+// gguf.cpp: GGUFv3 reader, full KV spec.
 #include "gguf.h"
 
 #include <cmath>

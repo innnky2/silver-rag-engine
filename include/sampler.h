@@ -1,5 +1,5 @@
 #pragma once
-// sampler.h — greedy/temp/top-k/top-p sampler.
+// sampler.h: greedy/temp/top-k/top-p sampler.
 #include <cstdint>
 #include <vector>
 

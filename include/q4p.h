@@ -1,18 +1,13 @@
 #pragma once
-// q4p.h - Q4_0 repacked 8 rows per block.
+// q4p.h: Q4_0 repacked 8 rows per block.
 //
-// The plain Q4_0 GEMM reads one 16-byte nibble run per row per 32-weight block,
-// so a 256-bit register can only hold the even/odd split of a single row: one
-// maddubs covers 32 MACs while the other lane of the same register is spent on
-// the same row's odd columns. Packing 8 rows together pairs two rows in one
-// 256-bit register, so one load and one unpack pass feed two maddubs (64 MAC
-// total). The MAC count per instruction is unchanged; the load/unpack cost per
-// MAC halves, which is what makes this kernel ~1.6x cheaper per MAC on AVX2.
-//
-// Layout, for one group of 8 rows and one 32-weight block, 144 bytes total
-// (exactly the same bytes as 8 plain Q4_0 blocks):
-//   [ 8 x f16 scale ][ pair0: row0 nibbles 16B | row1 nibbles 16B ]
-//   [ pair1: row2 | row3 ][ pair2: row4 | row5 ][ pair3: row6 | row7 ]
+// A plain Q4_0 GEMM spends the other 128-bit lane of the 256-bit register on
+// the same row's odd columns. Pairing two rows in one register lets one load
+// and one unpack pass feed two maddubs (64 MAC), so load/unpack cost per MAC
+// halves. Layout for one 8-row group and one 32-weight block, 144 bytes (the
+// same bytes as 8 plain Q4_0 blocks):
+//   [ 8 x f16 scale ][ pair0: row0 | row1 ][ pair1: row2 | row3 ]
+//   [ pair2: row4 | row5 ][ pair3: row6 | row7 ]
 // Blocks are stored group-major so a group's walk over blocks is sequential.
 #include <cstdint>
 #include <cstring>
@@ -164,7 +159,7 @@ inline void gemv(const uint8_t*, size_t, size_t, size_t, const int8_t*, const fl
 // k separate GEMVs.
 constexpr int kTile = 8;
 
-// xq/xd are [ktok][cols] / [ktok][nblk]; y is [ktok][ystride]. The bias sums sx
+// xq/xd are [ktok][cols] / [ktok][nblk], and y is [ktok][ystride]. The bias sums sx
 // are not needed here because the kernel keeps the -8 zero point inline.
 inline void gemm_group(const uint8_t* base, size_t nblk, size_t g, int ktok,
                        const int8_t* xq, const float* xd, float* y, size_t ystride) {
@@ -227,7 +222,7 @@ inline void gemm(const uint8_t*, size_t, size_t, size_t, int, const int8_t*, con
 
 #if defined(__AVX2__)
 // One group of 8 rows, Q8_0 weights. Scales are fetched and converted once per
-// block for all 8 rows; each row keeps its own accumulator so no horizontal
+// block for all 8 rows, and each row keeps its own accumulator so no horizontal
 // reduction happens inside the block loop.
 inline void gemv_group_q8(const uint8_t* qs, const uint8_t* ds, size_t nblk, size_t g,
                           const int8_t* xq, const float* xd, float* y) {

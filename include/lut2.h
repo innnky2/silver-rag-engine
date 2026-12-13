@@ -1,25 +1,19 @@
 #pragma once
-// lut2.h - 2-bit weights with a 4-bit-indexed lookup table (T-MAC style).
+// lut2.h: 2-bit weights with a 4-bit indexed lookup table (T-MAC style).
 //
-// Why 2 bits: a table lookup replaces the multiply-accumulate for a group of
-// four weights, and one `vpshufb` serves 32 lookups. At 4 bits that is a loss
-// against an int8 `maddubs` dot (measured instruction counts, T-MAC EuroSys'25
-// and this engine's own 4-bit kernel), because the dot already handles 32
-// products per instruction. At 2 bits the table path wins, and the weight
-// stream shrinks from 4.5 bits to 3 bits per value.
+// A vpshufb table replaces the multiply-accumulate for a group of four weights,
+// so the weight stream drops from 4.5 to 3 bits per value. At 4 bits the table
+// path loses to an int8 maddubs dot, which already handles 32 products per
+// instruction.
 //
-// Layout, per 32-value block, for a tile of 16 output rows:
-//   idx[ctile][block][j][32]   j covers groups 2j and 2j+1
-//     byte t of 128-bit lane L = nibble0 | nibble1<<4 for channel t,
-//     where nibble_p = sum over i<4 of bit_p(code[4g+i]) << i, g = 2j+L.
-//   scale[block][row] (fp16)   value = s_w * s_lut * sum(a*code) - s_w*z*sum(a)
-//   zero [block][row] (fp16)   z = -min/s_w, real valued (not forced integer)
-//
-// Tables, per token and 32-value block:
+// Layout per 32-value block, for a tile of 16 output rows:
+//   idx[ctile][block][j][32]  byte t of lane L = nibble0 | nibble1<<4 for
+//     channel t, nibble_p = sum over i<4 of bit_p(code[4g+i]) << i
+//   scale[block][row], zero[block][row] fp16
+// Tables per token and 32-value block:
 //   tbl[block][j][32]  lane L = T(group 2j+L), entries int8
 //   T(g)[k] = sum over i<4 of (bit_i(k) ? a[4g+i] : 0), scaled by 1/s_lut
-// Both bit-planes share the same table; only the index differs, so the table is
-// built once per group and used twice.
+// Both bit planes share one table, only the index differs.
 #pragma once
 
 #include <cstddef>

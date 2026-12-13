@@ -1,4 +1,4 @@
-// test_kv_attn.cpp — tests for Q8 KV + attention (no model file needed).
+// test_kv_attn.cpp: tests for Q8 KV + attention (no model file needed).
 // Build: g++ -std=c++17 -Iinclude tests/test_kv_attn.cpp src/kv_q8.cpp src/blocked_attn.cpp -o /tmp/t_kv
 #include <cmath>
 #include <cstdio>
@@ -21,7 +21,7 @@ int main() {
   CHECK(kv.seq_len() == 10, "seq len 10");
   CHECK(kv.bytes_total() >= kv.bytes_wire_total(), "resident includes history");
   CHECK(kv.bytes_fp16_same_len() == (size_t)10 * H * D * 2 * 2, "fp16 bytes");
-  // Wire ratio on tiny dims is ~1.1 (scales dominate); production dims below.
+  // Wire ratio on tiny dims is ~1.1 (scales dominate), with production dims below.
   // K and V buffers must differ.
   {
     std::vector<float> k0((size_t)D), v0((size_t)D);

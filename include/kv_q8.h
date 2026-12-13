@@ -1,25 +1,12 @@
-// kv_q8.h - H2: per-32-block Q8 KV cache, O(ND) append.
+// kv_q8.h: H2 per-32-block Q8 KV cache, O(ND) append.
 //
-// Decode is memory-bound, so K and V are stored as symmetric int8 with one
-// float32 scale per 32-element group, computed from the token being appended.
-// That makes append O(n_head*head_dim) and never rewrites earlier rows, which
-// is the shape llama.cpp's Q8_0 KV uses (16-level->256-level symmetric block
-// quantization, one scale per 32 values).
-//
-// Two modes:
-//   keep_history=false : int8 K/V + scales only (~0.56x FP16 resident).
-//   keep_history=true  : the same quantized data plus the exact float rows, so
-//                        the fidelity probe can read unquantized K/V and the
-//                        extra resident cost is visible (~2.5x FP16).
-//
-// The earlier running-min/max scheme was removed: a per-dimension running
-// range widens on almost every token, and each widening requantized the whole
-// block, which made append O(len*ND) and the sequence O(n^2). Block scales are
-// fixed at append time, so no widening exists.
-//
-// References: KIVI (Liu et al., ICML 2024, arXiv:2402.02750) for
-// per-token/per-channel grouping, FlexGen (Sheng et al., 2023) and
-// PagedAttention (Kwon et al., SOSP 2023, arXiv:2309.06180) for block storage.
+// K and V are symmetric int8 with one float32 scale per 32 values, computed at
+// append time, so no stored row is ever rewritten. keep_history=false keeps the
+// quantized data only (~0.56x FP16 resident), while keep_history=true also stores the
+// exact float rows for the fidelity probe (~2.5x FP16). Symmetric range
+// [-127,127] with a non-zero scale, so 0 dequantizes to 0.
+// References: KIVI (arXiv:2402.02750), FlexGen 2023, PagedAttention
+// (arXiv:2309.06180).
 #pragma once
 #include <cstddef>
 #include <cstdint>

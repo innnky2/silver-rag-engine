@@ -1,9 +1,9 @@
 #pragma once
-// gguf.h — GGUFv3 reader, full KV spec + all common quant types.
+// gguf.h: GGUFv3 reader, full KV spec + all common quant types.
 //
 // Reads .gguf files: magic, header, full KV metadata (all GGUF value
 // types), tensor infos, tokenizer arrays. Payloads streamed on demand.
-// K-quants (Q2_K..Q8_K) fully sized; IQ/BF16 reported explicitly.
+// K-quants (Q2_K..Q8_K) fully sized, while IQ/BF16 are reported explicitly.
 #include <cstdint>
 #include <map>
 #include <string>
@@ -52,7 +52,7 @@ struct ModelInfo {
 std::string type_name(uint32_t t);
 bool is_k_quant(uint32_t t);
 bool is_iq(uint32_t t);
-// Exact payload bytes; 0 only for IQ/BF16/unknown (caller gets err string).
+// Exact payload bytes, 0 only for IQ/BF16/unknown (caller gets err string).
 uint64_t tensor_nbytes(const TensorInfo& ti);
 bool open(const std::string& path, ModelInfo& out, std::string& err);
 bool read_tensor_bytes(const std::string& path, const ModelInfo& mi,

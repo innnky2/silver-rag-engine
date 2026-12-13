@@ -1,4 +1,4 @@
-// tokenizer.cpp — GGUF tokenizer: BPE merge ranks (GPT-2 style) + SPM
+// tokenizer.cpp: GGUF tokenizer, BPE merge ranks (GPT-2 style) + SPM
 // score-merge (llama/SentencePiece vocab with no explicit merges) + byte fallback.
 #include "tokenizer.h"
 
@@ -72,7 +72,7 @@ void Tokenizer::encode(const std::string& text, std::vector<int32_t>& out, bool 
   // SentencePiece vocabularies use an implicit leading space (U+2581 prefix).
   if (spm && (src.empty() || src[0] != ' ')) src = " " + src;
 
-  // 1) One symbol per UTF-8 character; spaces become the vocabulary marker.
+  // One symbol per UTF-8 character, and spaces become the vocabulary marker.
   std::vector<std::string> syms;
   syms.reserve(src.size());
   for (size_t i = 0; i < src.size();) {
@@ -90,7 +90,7 @@ void Tokenizer::encode(const std::string& text, std::vector<int32_t>& out, bool 
   }
 
   if (!spm) {
-    // 2a) BPE: merge the globally lowest-rank adjacent pair until fixpoint.
+    // BPE: merge the globally lowest-rank adjacent pair until fixpoint.
     std::unordered_map<std::string, int> rank;
     rank.reserve(merges.size() * 2);
     for (size_t i = 0; i < merges.size(); ++i) rank[merges[i]] = (int)i;
@@ -109,7 +109,7 @@ void Tokenizer::encode(const std::string& text, std::vector<int32_t>& out, bool 
       syms.erase(syms.begin() + (long)best_pos + 1);
     }
   } else {
-    // 2b) SentencePiece: merge the adjacent pair whose concatenation has the
+    // SentencePiece: merge the adjacent pair whose concatenation has the
     // highest vocabulary score (ties: leftmost), until no pair matches.
     std::unordered_map<std::string, int32_t> id_of;
     std::unordered_map<std::string, float> score_of;
@@ -135,7 +135,7 @@ void Tokenizer::encode(const std::string& text, std::vector<int32_t>& out, bool 
     }
   }
 
-  // 3) Map symbols to ids via the exact piece table; byte fallback otherwise.
+  // Map symbols to ids via the exact piece table, with byte fallback otherwise.
   std::unordered_map<std::string, int32_t> mp;
   std::unordered_map<std::string, int32_t> byte_ids;
   mp.reserve(pieces.size() * 2);

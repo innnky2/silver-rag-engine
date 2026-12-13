@@ -1,4 +1,4 @@
-// ngram_spec.cpp — H3 implementation.
+// ngram_spec.cpp: H3 implementation.
 #include "ngram_spec.h"
 
 #include <unordered_map>

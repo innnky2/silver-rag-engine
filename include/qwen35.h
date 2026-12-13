@@ -1,13 +1,11 @@
 #pragma once
-// qwen35.h - Qwen3.5 hybrid decode: full attention layers + gated delta net.
+// qwen35.h: Qwen3.5 hybrid decode, full attention layers + gated delta net.
 //
-// The architecture is not llama. Every (interval)-th layer is full attention
-// with a joint QG projection, per-head QK RMS norm and a sigmoid gate on the
-// attention output. All other layers are gated delta net (linear attention):
-// a 128x128 float state per head updated once per token, plus a causal
-// depthwise conv of kernel 4 over the fused QKV projection.
-//
-// Weight layout follows the GGUF tensor names exactly; see load().
+// Every (interval)-th layer is full attention: joint QG projection, per-head QK
+// RMS norm and a sigmoid gate on the output. All other layers are gated delta
+// net (linear attention): a 128x128 float state per head updated once per
+// token, plus a causal depthwise conv of kernel 4 over the fused QKV
+// projection. Weight layout follows the GGUF tensor names exactly, see load().
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

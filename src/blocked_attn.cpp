@@ -1,4 +1,4 @@
-// blocked_attn.cpp — decode attention implementation.
+// blocked_attn.cpp: decode attention implementation.
 #include "blocked_attn.h"
 #include <cmath>
 
@@ -9,9 +9,9 @@ void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
   const int L = kv.seq_len();
   const int D = kv.head_dim;
   float* scores = tmp;          // [L]
-  float* krow = tmp + L;        // caller menggunakan L + 2D scratch
+  float* krow = tmp + L;        // caller passes L + 2D scratch
   float* vrow = tmp + L + D;
-  // 1) Scores Q.K_p (scalar dot; decode is 1xL streaming, bound by KV bytes).
+  // Scores Q.K_p with a scalar dot, decode is 1xL streaming, bound by KV bytes.
   // Scale 1/sqrt(D) computed at runtime.
   const float inv_sqrt_d = 1.0f / std::sqrt((float)(D > 0 ? D : 1));
   float mx = -1e30f;
@@ -25,13 +25,13 @@ void attn_decode_step(const KvCacheQ8& kv, int head, const float* q,
       scores[pos] = (float)(s * (double)inv_sqrt_d);
       if (scores[pos] > mx) mx = scores[pos];
     }
-  // 2) Stable softmax.
+  // Stable softmax over the score row.
   double denom = 0.0;
   for (int t = 0; t < L; ++t) {
     scores[t] = expf(scores[t] - mx);
     denom += scores[t];
   }
-  // 3) out = sum softmax * V.
+  // out = sum softmax * V.
   for (int d = 0; d < D; ++d) out[d] = 0.0f;
   pos = 0;
   for (auto& b : kv.blocks)

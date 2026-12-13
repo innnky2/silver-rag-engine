@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""ref_nll.py - reference per-token logprobs from llama-server.
+"""ref_nll.py: reference per-token logprobs from llama-server.
 
-Posts raw token ids to the OpenAI-compatible /v1/completions endpoint with
-echo=true, so the response carries the logprob of every prompt token under
-the reference implementation. That is the same quantity our --nll mode
+Posts raw token ids to /v1/completions with echo=true, so every prompt token's
+logprob comes from the reference implementation: the same quantity --nll
 computes, position by position, with no chunking ambiguity.
 """
 from __future__ import annotations
@@ -16,15 +15,20 @@ import sys
 import time
 import urllib.request
 
+import envcfg
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--server", required=True)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--server", default=envcfg.get("LLAMA_SERVER"), help="llama-server path (default: .env LLAMA_SERVER)")
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--ids", required=True, help="space separated token ids")
     ap.add_argument("--threads", type=int, default=6)
-    ap.add_argument("--port", type=int, default=8127)
+    ap.add_argument("--port", type=int, default=envcfg.get_int("LLAMA_NLL_PORT", 8127))
     args = ap.parse_args()
+    if not args.server or not args.model:
+        ap.error("--server and --model are required (set LLAMA_SERVER/MODEL in .env)")
+    args.server, args.model = envcfg.resolve(args.server), envcfg.resolve(args.model)
     ids = [int(x) for x in args.ids.replace(",", " ").split()]
 
     proc = subprocess.Popen(

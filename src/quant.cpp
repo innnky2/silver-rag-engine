@@ -1,4 +1,6 @@
-// quant.cpp — dequant for F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 + K-quants.
+// quant.cpp: dequant for F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 + K-quants.
+// Provenance: block layouts follow ggml/llama.cpp (MIT), Copyright (c) 2023-2026
+// The ggml authors. See THIRD_PARTY_NOTICES.md.
 #include "quant.h"
 
 #include <cmath>
@@ -33,7 +35,7 @@ float fp16_to_fp32(uint16_t h) {
 }
 
 namespace {
-// ---- plain blocks ----
+// Plain blocks.
 inline void deq_q4_0_blk(const uint8_t* b, float* y) {
   // GGML-exact (ggml-quants.c dequantize_row_q4_0): split-halves nibbles.
   // Byte j holds element j (low nibble) and element j+16 (high nibble).
@@ -56,7 +58,7 @@ inline void deq_q4_1_blk(const uint8_t* b, float* y) {
   }
 }
 inline void deq_q5_0_blk(const uint8_t* b, float* y) {
-  // GGML-exact (dequantize_row_q5_0): split-halves; qh bit j -> element j
+  // GGML-exact (dequantize_row_q5_0): split-halves, qh bit j -> element j
   // (high bit), qh bit j+16 -> element j+16. Block = d(2)+qh(4)+16 = 22B.
   uint16_t h; std::memcpy(&h, b, 2);
   float d = fp16_to_fp32(h);
@@ -94,14 +96,14 @@ inline void deq_q8_1_blk(const uint8_t* b, float* y) {
   const int8_t* qs = (const int8_t*)(b + 4);
   for (int i = 0; i < 32; ++i) y[i] = d * (float)qs[i] + s;
 }
-// ---- K-quants: super-block 256 ----
+// K-quants: super-block 256.
 inline void get_scale_min_k4(int j, const uint8_t* sc, uint8_t& d, uint8_t& m) {
   if (j < 4) { d = sc[j] & 63; m = sc[j + 8] & 63; }
   else { d = (uint8_t)((sc[j + 8] & 0xF) | ((sc[j - 4] >> 6) << 4)); m = (uint8_t)((sc[j + 8] >> 4) | ((sc[j] >> 6) << 4)); }
 }
 inline void deq_q4_K_blk(const uint8_t* b, float* y) {
   // GGML-exact (dequantize_row_q4_K): per 64-elem chunk c, two (sc,mn) pairs
-  // via get_scale_min_k4(2c),(2c+1); first 32 outs = LOW nibbles of qs[0..31]
+  // via get_scale_min_k4(2c),(2c+1), first 32 outs = LOW nibbles of qs[0..31]
   // with (d1,m1), next 32 = HIGH nibbles with (d2,m2).
   uint16_t hd, hmin; std::memcpy(&hd, b, 2); std::memcpy(&hmin, b + 2, 2);
   float dall = fp16_to_fp32(hd), dmin = fp16_to_fp32(hmin);
@@ -120,8 +122,8 @@ inline void deq_q4_K_blk(const uint8_t* b, float* y) {
 }
 inline void deq_q5_K_blk(const uint8_t* b, float* y) {
   // GGML-exact (dequantize_row_q5_K): block = d(2)+dmin(2)+scales(12)+qs(128)
-  // +qh(32) = 176B. Per 64-chunk c: (d1,m1),(d2,m2); low 32 = ql low nibbles
-  // + qh bit (2c) of qh[0..31]; high 32 = ql high nibbles + qh bit (2c+1).
+  // +qh(32) = 176B. Per 64-chunk c: (d1,m1),(d2,m2), low 32 = ql low nibbles
+  // + qh bit (2c) of qh[0..31], high 32 = ql high nibbles + qh bit (2c+1).
   uint16_t hd, hmin; std::memcpy(&hd, b, 2); std::memcpy(&hmin, b + 2, 2);
   float dall = fp16_to_fp32(hd), dmin = fp16_to_fp32(hmin);
   const uint8_t* scales = b + 4;
@@ -197,9 +199,9 @@ inline void deq_q2_K_blk(const uint8_t* b, float* y) {
 }
 inline void deq_q3_K_blk(const uint8_t* b, float* y) {
   // GGML-exact (dequantize_row_q3_K): block = d(fp16,2) + qs[64] (2-bit low)
-  // + hmask[32] (high bit; bit-plane k of byte e covers element 32*k+e) +
-  // scales[12] (custom-packed 16 int8, unpacked via the aux-shuffle below;
-  // effective scale = dall*(sc-32)). qs packing is strided per 128-chunk
+  // + hmask[32] (high bit, bit-plane k of byte e covers element 32*k+e) +
+  // scales[12] (custom-packed 16 int8, unpacked via the aux-shuffle below,
+  // with effective scale = dall*(sc-32)). qs packing is strided per 128-chunk
   // like Q2_K. hmask[32] is shared across both chunks (mask bit selects plane).
   uint16_t hd; std::memcpy(&hd, b, 2);
   float dall = fp16_to_fp32(hd);
@@ -321,16 +323,11 @@ void quant_f32_to_q8(const float* x, size_t n, int8_t* q8, float& d_x) {
   }
 }
 
-// H1 integer-dot with per-32-block scales: pure integer inner loop
-// (u8 x i8 -> i32), one FP scale per block. Prod nibbles are sequential
-// even=LOW, as q4_0_to_prod emits (Jacob affine, arXiv:1712.05877 Eq.1).
-//
-// AVX2 shape: the per-block integer sum is converted to float lanes and
-// accumulated across blocks, so the horizontal reduction runs once per row
-// instead of once per 32 values. The horizontal chain (three shuffle-adds with
-// ~3-cycle latency each) was the throughput limiter: it capped the kernel at
-// ~5.3 GB/s per thread, which is exactly the 6-thread 32 GB/s plateau that was
-// measured before this change.
+// H1 integer dot with per-32-block scales: u8 x i8 -> i32 inner loop, one FP
+// scale per block. Prod nibbles are sequential even=LOW, as q4_0_to_prod emits.
+// AVX2 converts the per-block integer sum to float lanes and accumulates across
+// blocks, so the horizontal reduction runs once per row instead of per 32
+// values, because a per-block chain capped the kernel at ~5.3 GB/s per thread.
 float q4_blockscales_dot(size_t n, const uint8_t* q4, const float* blk_scales,
                          size_t blk_n, const int8_t* q8, float d_x) {
 #if defined(__AVX2__)

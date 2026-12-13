@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fetch_models.py — download GGUF test models (stdlib only, resumable).
+"""fetch_models.py: download GGUF test models (stdlib only, resumable).
 
 Usage:
   python tools/fetch_models.py --list
@@ -7,13 +7,9 @@ Usage:
   python tools/fetch_models.py --model qwen2b --dry-run
   python tools/fetch_models.py --all --dest models
 
-Notes:
-  * TinyStories is the small smoke-test model (llama arch, Q4_0).
-  * Qwen3.5 entries are Q4_K_M GGUFs. Their repository ids are placeholders:
-    set them to the exact Hugging Face repo you use, or pass --repo/--file.
-  * Downloads resume with HTTP Range and are verified by byte size when the
-    manifest size is known. Nothing is written outside --dest (+ .part files).
-  * No third-party packages are required.
+Resumes with HTTP Range and verifies byte size when the manifest size is known,
+and nothing is written outside --dest. TinyStories is the smoke test (llama arch,
+Q4_0); Qwen3.5 entries are Q4_K_M.
 """
 from __future__ import annotations
 

@@ -209,9 +209,8 @@ void quant_x_q8_ptr(const float* x, size_t n, int8_t* q, float* d) {
     }
     const float scale = amax / 127.0f;
     const float inv = scale > 0.0f ? 1.0f / scale : 0.0f;
-    // Kept as float: rounding the scale through fp16 (as ggml stores it) moved
-    // the reference agreement from 0.03 to 0.05 nats mean, so this matches the
-    // effective arithmetic llama.cpp uses on this machine more closely.
+    // Kept as float: rounding the scale through fp16 moved reference agreement
+    // from 0.03 to 0.05 nats mean.
     d[b] = scale;
     for (int i = 0; i < 32; ++i) {
       int v = (int)std::round(x[b * 32 + i] * inv);
@@ -348,7 +347,7 @@ void gemv_q8_rows(const uint8_t* base, size_t row_bytes, size_t lo, size_t hi,
 
 }  // namespace
 
-// Defined below load(); load() needs it to dequantize short 1-D weights.
+// Defined below load(), because load() needs it to dequantize short 1-D weights.
 void dequant_row_flat(uint32_t qtype, const uint8_t* src, size_t n, float* out);
 
 size_t Qwen35Model::weight_bytes() const {
@@ -1067,7 +1066,7 @@ void Qwen35Model::delta_state_body(int il) {
   }
 
   // Causal depthwise conv, tap-major weights (contiguous per tap). Split over
-  // channels so the six threads share it; the arithmetic stays scalar and in
+  // channels so the six threads share it, and the arithmetic stays scalar and in
   // the same order as before, so the values are unchanged.
   pool_.parallel_ranges(C, [&](size_t clo, size_t chi) {
     size_t c = clo;
@@ -1108,7 +1107,7 @@ void Qwen35Model::delta_state_body(int il) {
   lap.add(&prof_.norms);
   const float scale = 1.0f / std::sqrt((float)S);
   // One pass per state row: decay, dot with k, rank-1 update with delta, dot
-  // with q. The naive form walked the 128x128 matrix four times per token; the
+  // with q. The naive form walked the 128x128 matrix four times per token, and the
   // state is 19 MB across layers, so those walks were pure memory traffic.
   pool_.parallel_ranges((size_t)H, [&](size_t lo, size_t hi) {
     for (size_t h = lo; h < hi; ++h) {
@@ -1268,7 +1267,7 @@ void Qwen35Model::delta_layer_batch(int il, int k) {
     const float* xn = bxn_.data() + (size_t)t * E;
     std::memcpy(qkv_.data(), bqkv_.data() + (size_t)t * DI * 3, DI * 3 * sizeof(float));
     std::memcpy(z_.data(), bz_.data() + (size_t)t * DI, DI * sizeof(float));
-    // alpha/beta are 16 rows; batching them buys nothing over a direct call.
+    // alpha/beta are 16 rows, and batching them buys nothing over a direct call.
     gemv(L.alpha, xn, ab_.data());
     gemv(L.beta, xn, ab_.data() + H);
     delta_state_body(il);

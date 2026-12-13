@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""ab_bin.py - paired A/B between two builds of the same engine.
+"""ab_bin.py: paired A/B between two builds of the same engine.
 
-Two binaries, one model, one prompt, one thread count. Rounds alternate A,B,B,A
-(ABBA) so the slow thermal creep lands on both. Reports the median of each and
-the paired per-round ratio A/B, which is the number to trust when the machine
-drifts.
-
-Use it for kernel changes: build variant A, build variant B, run this, keep the
-winner. Never compare two builds from separate sessions.
+Rounds alternate A,B,B,A so thermal creep lands on both builds. Reports the
+median of each and the paired per-round ratio A/B. Never compare builds from
+separate sessions.
 """
 from __future__ import annotations
 
@@ -19,6 +15,8 @@ import statistics
 import subprocess
 import sys
 import time
+
+import envcfg
 
 PROMPT = (
     "Once upon a time there was a little girl named Lily. "
@@ -53,13 +51,17 @@ def main() -> int:
     ap.add_argument("--b", required=True, help="variant binary")
     ap.add_argument("--a-flags", default="", help="extra flags for A, space separated")
     ap.add_argument("--b-flags", default="", help="extra flags for B, space separated")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--max-new", type=int, default=64)
-    ap.add_argument("--rounds", type=int, default=6)
+    ap.add_argument("--rounds", type=int, default=envcfg.get_int("ROUNDS", 6))
     ap.add_argument("--cooldown-s", type=float, default=60.0)
     ap.add_argument("--out", default=os.path.join("results", "ab.json"))
     args = ap.parse_args()
+    if not args.model:
+        ap.error("--model is required (set MODEL in .env)")
+    args.a, args.b, args.model = (envcfg.resolve(args.a), envcfg.resolve(args.b),
+                                  envcfg.resolve(args.model))
 
     for path in (args.a, args.b, args.model):
         if not os.path.isfile(path):

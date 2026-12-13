@@ -1,15 +1,11 @@
-// kv_q8.cpp - per-32-block Q8 KV with separate K/V buffers.
+// kv_q8.cpp: per-32-block Q8 KV with separate K/V buffers.
 //
-// Append is O(n_head*head_dim): the scale of each 32-value group is derived
-// from the token being appended, so no stored row is ever rewritten. Earlier
-// rows keep the scale they were quantized with, which is what makes the cost
-// linear in sequence length instead of quadratic.
-//
-// Dequantize on read is one multiply per value (symmetric, zero point = 0):
+// The scale of each 32-value group comes from the token being appended, so
+// append is O(n_head*head_dim) and earlier rows keep the scale they were
+// quantized with. Reads dequantize with one multiply per value:
 //   v = q * scale
-//
-// keep_history=true additionally stores the exact float rows; reads through
-// load_*_row_exact then bypass quantization entirely (fidelity probe only).
+// keep_history=true also stores the exact float rows, read through
+// load_*_row_exact, for the fidelity probe only.
 #include "kv_q8.h"
 
 #include <cmath>
@@ -50,7 +46,7 @@ bool KvBlockQ8::append_key(const float* k_row, const float* v_row) {
       if (ka > kamax) kamax = ka;
       if (va > vamax) vamax = va;
     }
-    // Symmetric range [-127,127]; keep a non-zero scale so 0 dequantizes to 0.
+    // Symmetric range [-127,127], with a non-zero scale so 0 dequantizes to 0.
     const float ks = kamax > 0.0f ? kamax / 127.0f : 1.0f / 127.0f;
     const float vs = vamax > 0.0f ? vamax / 127.0f : 1.0f / 127.0f;
     ksc[g] = ks;

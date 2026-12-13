@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """Interleaved prefill A/B with a noise indicator.
 
-Absolute prefill numbers drift with the thermal state of the laptop, so the only
-number that survives is the paired ratio measured by alternating the two engines
-inside one round. Order is flipped every round.
-
-What makes the spread: the CPU clock, not the kernel. This script samples the
-Windows performance counter "% of Maximum Frequency" around every run, so the
-report can show (a) the clock range during the session, (b) throughput per GHz,
-which is clock-independent, and (c) how much of the run-to-run variance follows
-the clock.
+Absolute prefill numbers drift with the thermal state of the laptop, so only the
+paired ratio from alternating engines inside one round survives. The script
+samples the Windows counter "% of Maximum Frequency" around every run to report
+the clock range, throughput per GHz and how much of the variance follows the
+clock.
 """
 import json
 import re
@@ -17,12 +13,14 @@ import statistics as st
 import subprocess
 import time
 
-OURS = r"build-gpp\ours.exe"
-BENCH = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\llama-bin\llama-bench.exe"
-MODEL = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\models\Qwen3.5-0.8B-Q4_0.gguf"
-PROMPT = open(r"results\prefill_prompt.txt", encoding="utf-8").read().strip()
-ROUNDS = 8
-MAX_MHZ = 3301.0
+import envcfg
+
+OURS = envcfg.path("OURS", "build-gpp/ours.exe")
+BENCH = envcfg.path("BENCH")
+MODEL = envcfg.path("MODEL")
+PROMPT = envcfg.text("PROMPT_FILE", "results/prefill_prompt.txt").strip()
+ROUNDS = envcfg.get_int("ROUNDS", 8)
+MAX_MHZ = envcfg.get_float("MAX_MHZ", 3301.0)
 
 RE_PREFILL = re.compile(r"prefill=([0-9.]+)s \(([0-9.]+) tok/s\)")
 

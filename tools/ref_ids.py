@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""ref_ids.py - reference greedy token ids from llama-server /completion.
+"""ref_ids.py: reference greedy token ids from llama-server /completion.
 
-Raw completion endpoint: no chat template, so the prompt is exactly the text.
-Prints the generated token ids and the decoded content, which is what our
-engine's OUT-IDS must equal.
+Raw completion endpoint (no chat template), so the prompt is exactly the text.
+Prints the generated token ids and decoded content, which our engine's OUT-IDS
+must equal.
 """
 from __future__ import annotations
 
@@ -14,17 +14,22 @@ import sys
 import time
 import urllib.request
 
+import envcfg
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--server", required=True)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--server", default=envcfg.get("LLAMA_SERVER"), help="llama-server path (default: .env LLAMA_SERVER)")
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--prompt", required=True)
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--probs", type=int, default=0, help="request n_probs top-k at each step")
     ap.add_argument("--threads", type=int, default=6)
-    ap.add_argument("--port", type=int, default=8123)
+    ap.add_argument("--port", type=int, default=envcfg.get_int("LLAMA_PORT", 8123))
     args = ap.parse_args()
+    if not args.server or not args.model:
+        ap.error("--server and --model are required (set LLAMA_SERVER/MODEL in .env)")
+    args.server, args.model = envcfg.resolve(args.server), envcfg.resolve(args.model)
 
     proc = subprocess.Popen(
         [args.server, "-m", args.model, "-t", str(args.threads), "-ngl", "0",

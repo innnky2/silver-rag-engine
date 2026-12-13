@@ -1,146 +1,271 @@
-# OURS ENGINE - full decode on GGUF weights
+# OURS Engine
 
-Status: code path for `.gguf` files. RNG is used only for sampling (temp>0).
-`ours kv` fills the cache from blk.0 attn_k/v weight rows.
-`ours spec` encodes prompts with the GGUF BPE tokenizer (requires `--model`).
-No numbers here are measured. Run on the defense machine before any claim.
+A CPU inference engine for GGUF weights. It runs full prefill and decode on
+quantized models with no GPU and no change to the weights.
 
-## 1. Architecture thesis
+## Overview
 
-llama.cpp Q4 loses not because its C++ is bad, but because every decode token
-pays twice: (a) byte overhead, about 4.89 bits per weight read from DRAM, and
-(b) dequantization overhead, nibble to FP plus FMA. Ours attacks both without
-changing the model: integer-dot plus a single final scale, Q8 KV-cache with
-separate K/V blocks, runtime `1/sqrt(D)` attention, tiled-32 with a pinned
-persistent `ThreadPool`, n-gram draft with target-verify, and explicit roofline
-attribution.
+Ours Engine reads a standard `.gguf` file and generates text on the CPU. The
+decode loop is built around integer dot products. Weights are not turned into
+floats for every token. The multiply runs on integers and one float scale is
+applied per block.
 
-## 2. Scope (complete, real files)
+The engine targets Llama style architectures and the Qwen3.5 hybrid stack. It
+is a research engine. Every command reads a real GGUF file and there is no
+synthetic tensor in any path. The random number generator is used only for
+sampling when `--temp` is above zero.
 
-| File | Role |
+## Support
+
+| Architecture | Status |
 |---|---|
-| `include/gguf.h`, `src/gguf.cpp` | GGUFv3 full-spec: all KV types, tokenizer arrays, all common quants (F32/F16, Q4_0 to Q8_1, Q2_K to Q8_K) + explicit IQ/BF16 sizes |
-| `include/quant.h`, `src/quant.cpp` | GGML-exact dequant for F32/F16, Q4_0 to Q8_1, and Q2_K to Q8_K (split-halves/strided, aux-shuffle Q3_K), f32 to Q8 act quant, per-block-scales integer dot |
-| `include/threadpool.h` | Pinned persistent pool, chunked parallel_for (1 job/worker) |
-| `include/norm_rope.h`, `src/norm_rope.cpp` | RMSNorm, NeoX RoPE, llama-faithful YaRN NTK-by-parts (linear ramp + mscale), SiLU, softmax, f32 matvec |
-| `include/tokenizer.h`, `src/tokenizer.cpp` | Longest-match BPE from `tokenizer.ggml.*`, byte-fallback, BOS/EOS |
-| `include/sampler.h`, `src/sampler.cpp` | Greedy/temp/top-k/top-p/min-p |
-| `include/model.h`, `src/model.cpp` | Full Llama decode: embed → attn GQA+YaRN+Q8-KV → SwiGLU → norm → lm_head → generate |
-| `include/engine.h`, `src/engine.cpp` | Engine wrapper: info/GEMV-H1/H4 + real-text generate |
-| `include/lut_gemm.h`, `src/lut_gemm.cpp` | H1 integer-dot + tiled GEMV (persistent pool, aligned arena) |
-| `include/kv_q8.h`, `src/kv_q8.cpp` | H2 separate K/V, len-aware wire vs resident |
-| `include/blocked_attn.h`, `src/blocked_attn.cpp` | Exact two-pass decode attention, runtime `1/sqrt(D)` |
-| `include/ngram_spec.h`, `src/ngram_spec.cpp` | H3 draft + target-verify |
-| `include/hlq_tmac.h`, `src/hlq_tmac.cpp` | HLQ CPU path (complement mirror; D.1 interleave; full per-group + AVX2/NEON; packed-file path; global-scale = upper-bound wrapper) |
-| `tools/export_hlq_cpu.py` | Real bitplane packer (scales.json required; ngroups/plane_bytes manifest; read-back verify) |
-| `src/main.cpp` | CLI `ours {info|gemm|kv|h4|spec|run|roofline}` |
+| `llama` covers Llama 1 to 3 and Qwen2.5 and TinyStories style files | Full prefill and decode |
+| `qwen35` mixes full attention layers with gated delta net layers | Full prefill and decode through `src/qwen35.cpp` |
+| Any other architecture | `info` works and `run` refuses |
 
-## 3. Hypotheses H1-H5 (measured on the defense machine)
+GGUF v3 metadata is read in full including every key value type and the
+tokenizer arrays under `tokenizer.ggml.*`.
 
-| H | Mechanism | Pass when | Fail when |
-|---|---|---|---|
-| H1 | `lut_gemm.*` INT4×INT8, `q4_q8_dot` | checksum OK vs ref on real GGUF rows | mismatch / gain <5% |
-| H2 | `kv_q8.*` separate 256-block K/V + exact running min/max, len-aware `bytes_wire_total()` | ≤8K overhead <5% + small error | >5% at ≤8K → per-channel |
-| H3 | `ngram_spec.*` order-4, K≤8, 20% dup-guard | speedup≥1.2 ∧ accept≥0.6 on real prompts | below → drop draft |
-| H4 | `pack_q4_tiled_mat` + aligned arena + persistent pool (`q4_blockscales_gemv_tiled_pool`) | ≥+5% vs serial naive on real rows | <5% → bandwidth saturated |
-| H5 | `run_roofline`: ceiling = BW/bytes | 40-60% healthy; Ours ≥90% of same-bytes llama | <30% = misconfigured |
-
-## 4. Notes
-
-1. `q4_0_to_prod` keeps per-block 32-element scales (never averaged);
-   the fast Q4_0 path uses per-block scales, the generic path uses full dequant.
-   `q4_blockscales_dot` and `matvec_weight_q8fast` use integer-dot
-   (AVX2 `maddubs` when available, exact scalar fallback).
-2. Q4_K_M / Q5_K_M / Q6_K / Q8_K are supported via full dequant + `ours run`
-   (not rejected). IQ/BF16 need model conversion first (explicit error).
-3. The `gemm/h4` act = a `token_embd` row slice (model vector, Q8).
-4. `kv` reads `blk.0.attn_k/v` weight rows + reports
-   `wire` vs `resident` (includes exact history) + maxabs/MSE.
-   `spec` encodes prompts to BPE ids (requires `--model`; exits 2 without one).
-5. Only claim "faster than llama.cpp" against a `-ngl 0` baseline on
-   the same machine/threads/file (see §5).
-
-## 5. Qwen3.5 decode: packed kernels (measured)
-
-The plain Q4_0 body kernel was instruction bound: at 6 threads it moved
-~12 GB/s while the Q8_0 head reached ~25 GB/s at the same MAC/s, because a
-256-bit `maddubs` could only cover one row (32 MACs) at a time.
-
-Fix, in `include/q4p.h`: Q4_0 and Q8_0 tensors are repacked at load into
-8-row interleaved blocks. Same bytes, same nibbles, same f16 scales, so no
-weight value changes.
-
-- one 256-bit `maddubs` covers two rows (64 MACs) instead of one
-- the 8 scales of a block are fetched with one 16-byte load and one `cvtph`
-- nibbles stay unsigned; the +8 zero point is removed with an exact integer
-  drift term, which drops two `sign` ops per register
-- Q8_0 head rows keep 32-byte aligned loads and share the scale fetch
-- `raw` is released once packed, so the resident footprint stays at 526 MB
-
-Interleaved paired runs (`tools/compare_llama.py`, 6 threads, 48 new tokens,
-16 rounds, same file and thread count):
-
-| metric | value |
+| Weight type | Handling |
 |---|---|
-| paired decode ours/llama (median) | **1.057** |
-| per-round ratios | 0.88 - 1.16 (13/16 rounds >= 1.00) |
-| llama.cpp median | 36.8 tok/s |
+| F32 and F16 | Exact dequant |
+| Q4_0 to Q8_1 | Exact dequant plus a fast integer dot for Q4_0 |
+| Q2_K to Q8_K | Full dequant with the GGML block layout |
+| IQ types and BF16 | Rejected with an explicit error. Convert the file first |
 
-Quality, same weights, A/B on the packed vs plain path over a 180-token corpus:
+Per block scales are never averaged. A block of 32 values keeps its own scale.
 
-| path | NLL | PPL |
-|---|---|---|
-| packed (default) | 2.9523 | 19.15 |
-| plain (`--no-q4p`) | 2.9550 | 19.20 |
+## Build
 
-Greedy token ids are identical over 129 generated steps. Stage profile before
-and after (ms/token, 6 threads): `matvec` 22.5 -> 15.0, `head` 11.1 -> 9.7.
+The tested path is the MinGW script. It compiles every translation unit and
+writes `build-gpp/ours.exe`.
 
-### Prefill (prompt ingestion)
-
-Decode works one token at a time, so a prompt used to cost the same as a
-generated token: 526 MB of weights read per prompt token. Two changes:
-
-1. only the last prompt token runs the lm_head (258 MB of the 526 MB)
-2. chunked forward over 64-token chunks: each weight block is multiplied by
-   a tile of 8 activations per read (Q4P GEMM in `include/q4p.h`), while the
-   recurrent parts (delta-net state, conv history, attention, KV writes) stay
-   per token in order
-
-Measured on a 521-token prompt, 6 threads:
-
-| | before | after |
-|---|---|---|
-| prefill | 36.0 tok/s | 105.6 tok/s |
-| vs llama.cpp pp512 (3 interleaved runs) | 0.15x | 0.29x |
-
-Greedy token ids for that prompt are identical between the batched and the
-per-token path (`--no-batch-prefill` restores the old path). Decode is
-untouched: same build still measures a 1.05 paired median against llama.cpp.
-
-Figures for both routes live in `benc_plot/` and are regenerated from the raw
-JSONs by `tools/plot_qwen35.py`:
-
-| file | content |
-|---|---|
-| `benc_plot/decode_qwen35.png` | paired decode ratio per optimisation stage (left) and absolute tok/s (right) |
-| `benc_plot/prefill_qwen35.png` | prompt ingestion: 36 -> 55 -> 106 tok/s against llama.cpp pp512 |
-| `benc_plot/data_used.json` | exact numbers behind both figures |
-
-Prefill is not at parity yet. The remaining gap is the GEMM running ~2x off the
-memory roofline plus per-token attention that llama.cpp does as a batched
-kernel; both are separate pieces of work.
-
-## 6. Usage
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
-./build/ours info --model model.gguf
-./build/ours gemm --model model.gguf --threads 4
-./build/ours kv   --model model.gguf --depths 2K,8K,16K,32K
-./build/ours h4   --model model.gguf --threads 4
-./build/ours spec --model model.gguf --prompts real_work.txt --K 8
-./build/ours run  --model model.gguf --prompt "Hello world" --max-new 64 --temp 0 --threads 4
-./build/ours run  --model Qwen3.5-0.8B-Q4_0.gguf --prompt "Hello" --max-new 64 --profile
-./build/ours run  --model Qwen3.5-0.8B-Q4_0.gguf --prompt "Hello" --max-new 64 --no-q4p
-./build/ours roofline --bw 38 --bytes 4900000000 --tg 3.6
+build-mingw.bat
 ```
+
+The portable path is CMake. The library target still needs `src/lut2.cpp` and
+`src/qwen35.cpp` added before the link step will succeed.
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The x86 build enables AVX2 and FMA. Sources guard each SIMD path with
+`__AVX2__` or `__ARM_NEON__` so ARM builds stay scalar and NEON only.
+
+## Quick start
+
+```sh
+python tools/fetch_models.py --list
+python tools/fetch_models.py --model tiny --dest models
+build-gpp/ours.exe info --model models/stories15M.Q4_0.gguf
+build-gpp/ours.exe run  --model models/stories15M.Q4_0.gguf \
+    --prompt "Once upon a time" --max-new 64 --temp 0 --threads 6
+```
+
+`tools/fetch_models.py` downloads with HTTP range requests and checks the byte
+size. It needs no third party package. Pick one default model in
+`include/models.h` to drop the `--model` flag. A flag on the command line
+always overrides that default.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `info` | Prints the version and the architecture and the hyperparameters and the tensor type counts |
+| `gemm` | Compares the integer dot against a float reference on real Q4_0 rows |
+| `kv` | Quantizes the blk.0 attention weights into the Q8 cache at 2K 8K 16K and 32K depths and reports wire bytes and max error and MSE |
+| `h4` | Runs the tiled-32 pooled kernel against the serial naive kernel |
+| `pool` | Measures pool dispatch cost against plain arithmetic |
+| `spec` | Encodes prompt lines and reports n-gram draft acceptance |
+| `run` | Full prefill and decode with sampling |
+| `roofline` | Compares measured throughput against the bandwidth ceiling |
+
+## Flags that change the result rather than the speed
+
+| Flag | Path | Effect |
+|---|---|---|
+| `--no-q4p` | qwen35 | Disables the packed 8-row kernel |
+| `--no-batch-prefill` | qwen35 | Restores prompt ingestion one token at a time |
+| `--spec K` | llama | Drafts K tokens with the n-gram table and verifies them |
+| `--kv-exact` | llama | Uses exact attention arithmetic in the cache |
+| `--head-q4` | both | Quantizes the output head to Q4 |
+| `--lut2` | both | Selects the 2-bit lookup table path |
+| `--hlq` | llama | Selects the HLQ CPU mirror path |
+| `--max-new --temp --threads` | both | Token budget and sampling temperature and worker count |
+
+## How the kernels work
+
+**Integer dot.** A Q4_0 block holds 16 bytes of nibbles and one f16 scale. The
+engine leaves the nibbles unsigned and accumulates two integer quantities per
+block. The bias of the unsigned nibbles is removed once per block with an exact
+integer term. That drops two sign operations per register and leaves one float
+scale multiply per block.
+
+**Packed 8-row blocks.** A 256 bit maddubs covers one row of 32 values, so the
+plain Q4_0 kernel is instruction bound. `include/q4p.h` repacks the weights at
+load into 8-row interleaved blocks. Bytes and nibbles and f16 scales stay the
+same. One maddubs then covers two rows and one cvtph fetches the eight
+scales of a block. The raw copy is released after packing so the resident
+footprint stays at 526 MB.
+
+**Q8 cache.** Keys and values live in separate 256 value blocks with an exact
+running min and max. Decode attention reads the wire form and the resident form
+separately so byte accounting stays honest.
+
+**Prompt ingestion.** Only the last prompt token runs the lm_head which is 258 MB
+of the 526 MB. The forward pass then runs in 64 token chunks and each weight
+block is multiplied by a tile of 8 activations per read. The recurrent parts
+stay per token in order.
+
+**Draft and verify.** The n-gram table proposes up to 8 tokens from the local
+history and the target model verifies every one of them. A duplicate guard
+drops the draft when the prompt file repeats itself above 20 percent.
+
+## Results
+
+One machine. AMD Ryzen 5 7535HS with 6 cores and 12 threads and 7.2 GB of RAM.
+Windows. 6 worker threads. The comparison build is llama.cpp b12674
+win-cpu-x64 on the same file and the same thread count. Runs are interleaved
+and paired inside one round with the order rotated.
+
+### Qwen3.5-0.8B decode and prefill against llama.cpp
+
+Left, paired decode over 16 rounds with a median ratio of 1.064. Right, prefill
+of a 521 token prompt over 12 rounds, where the chunked path reaches 130.1
+tok/s against 308.2 tok/s for llama.cpp pp512. Every number is read from
+`results/qwen35_ship_t6.json` and `results/qwen35_prefill_pooled.json` by
+`tools/plot_compare_4panel.py`.
+
+Qwen3.5-0.8B Q4_0
+
+| Metric | Decode | Prefill |
+|---|---|---|
+| Ours (median) | 39.39 tok/s | 130.1 tok/s |
+| llama.cpp (median) | 37.00 tok/s | 308.2 tok/s |
+| Paired ratio | 1.064 | 0.42 |
+| Rounds at or above 1.00 | 15 of 16 | 0 of 12 |
+
+Decode is parity. The 80 round aggregate gives 1.064 with a range of 0.945 to
+1.203, so individual rounds land on both sides of 1.00. The engine is not
+faster than llama.cpp on this box by a margin worth claiming.
+
+Prefill is not at parity. The per token path starts at 51.8 tok/s and the
+chunked path lifts it to 130.1 tok/s which is 2.5 times faster. Greedy output
+ids are identical between the two paths and `--no-batch-prefill` restores the
+old one.
+
+### Packed kernels against plain kernels on the same weights over a 180 token corpus
+
+| Path | NLL | PPL |
+|---|---|---|
+| Packed (default) | 2.9523 | 19.15 |
+| Plain (`--no-q4p`) | 2.9550 | 19.20 |
+
+Greedy ids are identical across 129 generated steps. At 6 threads the stage
+profile drops matvec from 22.5 to 15.0 ms per token and head from 11.1 to
+9.7.
+
+### TinyStories 15M
+
+Measured 2026-12-14 with the current build. 10 paired rounds per model with the
+order alternated. Prompt of 25 tokens and 64 new tokens. Greedy.
+
+| Model | Phase | Ours | llama.cpp | Ratio |
+|---|---|---|---|---|
+| stories15M Q4_0 | decode | 1,947.0 tok/s | 2,216.2 tok/s | 0.854 |
+| stories15M Q4_0 | prefill | 1,828.5 tok/s | 16,497.3 tok/s | 0.115 |
+| stories15M Q8_0 | decode | 1,380.7 tok/s | 1,710.7 tok/s | 0.888 |
+| stories15M Q8_0 | prefill | 1,514.0 tok/s | 11,775.3 tok/s | 0.130 |
+
+This 15M model is honest ground for the limits of the engine. Decode sits at
+0.85 to 0.89 of native because pool dispatch and per layer overheads dominate
+at that size. Prefill sits at 0.12 because the Llama path still ingests the
+prompt one token at a time and the chunked prefill exists only on the Qwen3.5
+path.
+
+Per round spread is wide here. Q4_0 decode ranges from 0.707 to 0.939 and Q8_0
+decode ranges from 0.555 to 1.131. Two Q8_0 rounds are above 1.00 yet the
+median stays at 0.888. A 15M model cannot carry a speed claim.
+
+## Reproduce
+
+| Tool | What it does |
+|---|---|
+| `tools/fetch_models.py` | Downloads the test files and checks the size |
+| `tools/compare_llama.py` | Interleaved decode and prefill A/B against llama.cpp |
+| `tools/prefill_threeway.py` | Per token and chunked and llama.cpp in one round |
+| `tools/isolate.py` | One factor at a time ablation over the path flags |
+| `tools/sweep_threads.py` | Thread sweep with decode stages |
+| `tools/ids_check.py` | Compares prompt ids and output ids between paths |
+| `tools/ref_nll.py` | Reference NLL and PPL |
+| `tools/plot_compare_4panel.py` | Regenerates the figure above |
+| `tools/export_hlq_cpu.py` | Packs the HLQ bitplane files and verifies the read back |
+
+The rule for any speed claim. Same machine. Same thread count. Same file. A
+`-ngl 0` llama.cpp baseline. Interleaved rounds. If one of those is missing the
+number does not go in this section.
+
+```sh
+python tools/compare_llama.py --exe build-gpp/ours.exe \
+    --bench path/to/llama-bench.exe \
+    --model models/stories15M.Q4_0.gguf \
+    --threads 6 --max-new 64 --rounds 10 \
+    --out results/tinystories_q4_0_compare.json
+```
+
+Paths and round counts can also live in `.env` at the repo root, copied from
+`.env.example`. The scripts read them automatically, and a command line flag
+still overrides the file.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `include/` | Public headers. One module per concern |
+| `src/` | Implementation. `main.cpp` holds the CLI |
+| `tests/` | Per module test binaries |
+| `tools/` | Bench harnesses and the model fetcher |
+| `results/` | Raw JSON from every run |
+| `benc_plot/` | Figures and the aggregate data behind them |
+| `proofs/` | Lean proof of the Q4 bias identity |
+| `build-gpp/` | MinGW build output. Ignored by git |
+
+## Tests
+
+`cmake -D OURS_BUILD_TESTS=ON` builds `test_gguf` and `test_quant` and
+`test_norm_rope` and `test_kv_attn` and `test_token_sampler` and `test_hlq`
+and `test_model`. Two more tests exist and are not wired into the loop yet,
+`tests/test_lut2.cpp` and `tests/test_qwen35.cpp`.
+
+The self checking path needs no harness. `ours gemm` and `ours h4` print
+`CHECKSUM-OK` only when the integer dot matches a float reference on the same
+real rows. `ours kv` prints max error and MSE against the source floats.
+
+## Known issues
+
+The CMake library target misses `src/lut2.cpp` and `src/qwen35.cpp`. Both are
+in the repository and in `build-mingw.bat`. The CMake link fails until they are
+added and the MinGW script is not affected.
+
+Prefill is 0.42 of llama.cpp on Qwen3.5 and 0.12 on TinyStories. The open
+pieces are the GEMM running about twice off the memory roofline and attention
+that llama.cpp batches into one kernel.
+
+`BENCHMARK.md` still carries the November numbers and its `bench_plot.png` is
+built from them. Treat this section as the current state.
+
+## License
+
+MIT, see `LICENSE`. Copyright (c) 2026 innnky.
+
+Portions of `src/lut_gemm.cpp`, `src/quant.cpp` and `src/norm_rope.cpp` are
+derived from llama.cpp / ggml, Copyright (c) 2023-2026 The ggml authors, also
+under the MIT License. The full notice and the derived code list are in
+`THIRD_PARTY_NOTICES.md`.
+
+Model weights are not distributed with this repository and keep their own
+licenses. `llama.cpp` binaries used for comparison are run as external tools,
+not bundled.

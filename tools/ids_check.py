@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Check that the shipped integer-dot path emits the same greedy ids as the plain
-dot path, and store the evidence the report cites for H1.
+"""Check that the shipped integer-dot path emits the same greedy ids as the
+plain dot path.
 
-Runs `ours run --print-ids` twice on the same prompt: once with the 8-row pack
-(default) and once with --no-q4p, which falls back to the plain Q4_0 dot.
+Runs `ours run --print-ids` twice on one prompt: 8-row pack (default) and
+--no-q4p, which falls back to the plain Q4_0 dot.
 """
 import json
 import re
 import subprocess
 import time
 
-EXE = r"build-gpp\ours.exe"
-MODEL = r"C:\Users\idepa\Downloads\magang\coba-llamacpp\models\Qwen3.5-0.8B-Q4_0.gguf"
+import envcfg
+
+EXE = envcfg.path("OURS", "build-gpp/ours.exe")
+MODEL = envcfg.path("MODEL")
 PROMPT = ("Sebutkan tiga kota di Indonesia beserta provinsinya, lalu jelaskan "
           "satu alasan mengapa kota itu dipilih.")
 MAX_NEW = 16

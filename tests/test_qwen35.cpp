@@ -85,8 +85,8 @@ int main(int argc, char** argv) {
 
   if (check) {
     // Teacher forcing: feed the reference sequence, report where our logits
-    // rank the reference next token. A rank > 1 with a tiny gap is numeric;
-    // a large gap is a bug in the math.
+    // rank the reference next token. A rank > 1 with a tiny gap is numeric,
+    // while a large gap is a bug in the math.
     const auto seq = parse_ids(force);
     if (seq.size() < 2) {
       std::printf("--check needs --force with >= 2 ids\n");

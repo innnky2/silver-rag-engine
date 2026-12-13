@@ -1,24 +1,13 @@
 #!/usr/bin/env python3
-"""sweep_threads.py - thread scaling + per-stage profile for ours-engine vs llama.cpp.
+"""sweep_threads.py: thread scaling + per-stage profile, ours vs llama.cpp.
 
-One factor changes between rows: the thread count. Everything else is fixed
-(same model file, same prompt, same max_new, greedy).
-
-Two questions this answers:
-
-  1. Does more parallelism actually buy throughput? If ours decode TPS is flat
-     in the thread count while llama.cpp scales, the limit is per-token
-     dispatch/barrier overhead, not memory bandwidth.
-
-  2. Where does the time go at each thread count? The profile run splits a
-     token into matvec / attention / KV / norm, so a stage that does not
-     shrink with threads is the serial part (Amdahl) and a stage that shrinks
-     less than linearly is contention.
-
-Protocol: warmup discarded, N measured runs per thread count, llama-bench run
-with the same thread count, medians reported. Nothing is combined: prefill and
-decode stay separate, and ours vs llama.cpp prefill are labelled non-equivalent
-because llama.cpp batches the prompt while ours decodes token by token.
+Only the thread count changes between rows; model, prompt, max_new and greedy
+stay fixed. The sweep shows whether decode TPS scales or saturates on
+dispatch/barrier overhead, and the profile splits a token into
+matvec/attention/KV/norm so a stage that does not shrink with threads is the
+serial part. Warmup discarded, medians reported; prefill and decode stay
+separate, and ours vs llama.cpp prefill is labelled non-equivalent because
+llama.cpp batches the prompt while ours decodes token by token.
 """
 from __future__ import annotations
 
@@ -30,6 +19,8 @@ import statistics
 import subprocess
 import sys
 import time
+
+import envcfg
 
 PROMPT = (
     "Once upon a time there was a little girl named Lily. "
@@ -94,9 +85,9 @@ def llama_bench(bench_exe, model, threads, max_new, reps):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default="build-gpp/ours.exe")
-    ap.add_argument("--bench", required=True, help="path to llama-bench.exe")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--exe", default=envcfg.get("OURS", "build-gpp/ours.exe"))
+    ap.add_argument("--bench", default=envcfg.get("BENCH"), help="llama-bench path (default: .env BENCH)")
+    ap.add_argument("--model", default=envcfg.get("MODEL"), help="GGUF path (default: .env MODEL)")
     ap.add_argument("--threads-list", default="1,2,3,4,6")
     ap.add_argument("--max-new", type=int, default=64)
     ap.add_argument("--runs", type=int, default=5)
@@ -104,6 +95,10 @@ def main() -> int:
     ap.add_argument("--cooldown-s", type=float, default=120.0)
     ap.add_argument("--out", default=os.path.join("results", "thread_sweep.json"))
     args = ap.parse_args()
+    if not args.bench or not args.model:
+        ap.error("--bench and --model are required (set BENCH/MODEL in .env)")
+    args.exe, args.bench, args.model = (envcfg.resolve(args.exe), envcfg.resolve(args.bench),
+                                        envcfg.resolve(args.model))
 
     for path in (args.exe, args.bench, args.model):
         if not os.path.isfile(path):

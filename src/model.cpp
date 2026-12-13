@@ -1,4 +1,4 @@
-// model.cpp — llama decode on GGUF weights.
+// model.cpp: llama decode on GGUF weights.
 #include "model.h"
 
 #include <atomic>
@@ -277,10 +277,10 @@ bool LlamaModel::load(const std::string& gguf_path, int threads, bool pin, std::
   attn_out_.assign(N, 0);
   ffn_out_.assign(N, 0);
   logits_f_.assign((size_t)(dims_.vocab > 0 ? dims_.vocab : 0), 0);
-  // Scratch sized for the first decode; grown on demand in decode_step
-  // (needs seq_len + 2*head_dim floats; init covers typical short prompts).
+  // Scratch sized for the first decode and grown on demand in decode_step
+  // (needs seq_len + 2*head_dim floats, init covers typical short prompts).
   constexpr size_t kInitSeq = 4096, kHeadDimMax = 256;
-  tmp_attn_.assign(kInitSeq + 2 * kHeadDimMax, 0);  // grown on demand in decode_step
+  tmp_attn_.assign(kInitSeq + 2 * kHeadDimMax, 0);
   q8buf_.assign(N > FF ? N : FF, 0);
   pool_.reset(threads, pin);  // in-place restart: move-assign would dangle worker this-pointers
   loaded_ = true;
@@ -314,7 +314,7 @@ bool LlamaModel::matvec_weight_q8fast(const WeightBlob& wb, const std::vector<in
   size_t row_blk = (n_cols / 32) * 18;
   if (wb.raw.size() < n_rows * row_blk) { err = "Q4_0 payload truncated"; return false; }
   if (q8buf.size() < n_cols) { err = "q8buf smaller than n_cols (caller must quantize x first)"; return false; }
-  // Caller quantizes x once; this consumes q8buf+dx with per-block scales.
+  // Caller quantizes x once, and this consumes q8buf+dx with per-block scales.
   auto rowdot = [&](size_t r) {
     const uint8_t* rp = wb.raw.data() + r * row_blk;
     // Per-block scales extracted on the fly (18B blocks, no temp alloc).
@@ -569,7 +569,7 @@ bool LlamaModel::decode_step(int32_t token, int pos, std::vector<float>& logits,
   if (att_.size() < NH * HD) att_.assign(NH * HD, 0);
   if (hb_.size() < FF) hb_.assign(FF, 0);
   if (hb2_.size() < FF) hb2_.assign(FF, 0);
-  // 1) token embedding row (dequantized straight into the scratch vector).
+  // Token embedding row, dequantized straight into the scratch vector.
   StageLap lap(prof_on_);
   if (!get_row("token_embd.weight", (size_t)(token >= 0 ? token : 0), xb_, err)) return false;
   lap.lap(&prof_acc_.embed);
@@ -582,12 +582,11 @@ bool LlamaModel::decode_step(int32_t token, int pos, std::vector<float>& logits,
   float* hb = hb_.data();
   float* hb2 = hb2_.data();
   float* w = w_.data();
-  // Per-layer.
   for (int l = 0; l < dims_.n_layer; ++l) {
     std::string b = "blk." + std::to_string(l) + ".";
     err.clear();
     if (!get_row(b + "attn_norm.weight", 0, w_, err)) {
-      // attn_norm is [N] vector stored as 1-D tensor; read directly.
+      // attn_norm is [N] vector stored as 1-D tensor, read directly.
       auto it = weights_.find(b + "attn_norm.weight");
       if (it == weights_.end()) { err = "missing " + b + "attn_norm.weight"; return false; }
       if (!quant::dequant_to_f32(it->second.qtype, it->second.raw.data(), it->second.raw.size(),
@@ -612,7 +611,7 @@ bool LlamaModel::decode_step(int32_t token, int pos, std::vector<float>& logits,
     kv_[(size_t)l].append(k, v);
     lap.lap(&prof_acc_.kv_append);
     // Attention per query head with GQA repeat. Heads are independent, so they
-    // run in parallel; each head keeps its own scores/K/V scratch slice and the
+    // run in parallel, and each head keeps its own scores/K/V scratch slice and the
     // same double-precision accumulation, which keeps token IDs bit-identical.
     size_t L = (size_t)kv_[(size_t)l].seq_len();
     const size_t scratch = L + 2 * HD;
@@ -690,7 +689,7 @@ bool LlamaModel::generate_timed(const std::vector<int32_t>& prompt, int max_new,
     using clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
   };
-  // Prefill: feed all prompt tokens (KV grows); only last logits used.
+  // Prefill: feed all prompt tokens (KV grows), only the last logits are used.
   if (prof_on_) { prof_acc_ = StageProfile{}; prof_prefill_ = StageProfile{}; prof_decode_ = StageProfile{}; }
   const double t_start = now();
   for (size_t i = 0; i < prompt.size(); ++i) {
