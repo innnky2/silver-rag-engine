@@ -139,6 +139,8 @@ tok/s against 308.2 tok/s for llama.cpp pp512. Every number is read from
 `results/qwen35_ship_t6.json` and `results/qwen35_prefill_pooled.json` by
 `tools/plot_compare_4panel.py`.
 
+![Paired Qwen3.5-0.8B decode and prefill against llama.cpp](benc_plot/compare_qwen_2panel.png)
+
 Qwen3.5-0.8B Q4_0
 
 | Metric | Decode | Prefill |
